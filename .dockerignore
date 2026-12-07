@@ -10,10 +10,12 @@ __pycache__
 build
 dist
 attendance-scans
-output
+/output
 data
 tests
 demo-data
 phase2-gui
 phase3-web
 ocr_pipeline_research
+!src/attendance_ocr_app/io/output
+!src/attendance_ocr_app/io/output/**

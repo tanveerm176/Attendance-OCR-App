@@ -120,7 +120,7 @@ def run_batch(
     Args:
         input_dir: Directory containing the PDF attendance sheets.
         output_path: Destination path for the generated workbook.
-        roster_path: Optional text file to use instead of the bundled roster.
+        roster_path: Optional text file to use instead of the configured roster.
         source_path_root: Optional path prefix to record in source links,
             useful when the process runs in Docker but users need host paths.
 
@@ -176,7 +176,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--roster",
         type=Path,
-        help="Optional roster text file; defaults to the app's bundled roster",
+        help="Optional roster text file; defaults to the configured roster path",
     )
     parser.add_argument(
         "--source-path-root",

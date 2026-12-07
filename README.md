@@ -65,7 +65,7 @@ attendance-ocr-batch `
   --output .\output\attendance.xlsx
 ```
 
-The bundled roster is used by default. Pass `--roster .\data\student_roster_26.txt` to use a different roster. Each date worksheet ends with a `Source PDF Path` column containing a clickable PDF filename; the hyperlink cell is merged across rows from the same source PDF. When running in Docker, `--source-path-root` can point the hyperlink at the corresponding host-side input directory, for example `--source-path-root "C:\Attendance\Input"`.
+The configured roster at `data/student_roster_26.txt` is used by default in an editable checkout; it is not bundled with the package or Docker image. Pass `--roster` to use a different roster. Each date worksheet ends with a `Source PDF Path` column containing a clickable PDF filename; the hyperlink cell is merged across rows from the same source PDF. When running in Docker, `--source-path-root` can point the hyperlink at the corresponding host-side input directory, for example `--source-path-root "C:\Attendance\Input"`.
 
 **Note: The headless CLI is temporary and to be replaced by a local web application in a future planned update**
 

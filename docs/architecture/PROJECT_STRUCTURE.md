@@ -30,5 +30,5 @@ physical attendance sheets; the other audit stages remain separate.
 Install the project with `python -m pip install -e ".[dev]"` before running
 `python main.py`, `python -m attendance_ocr_app`, or `attendance-ocr-batch`.
 The default roster remains `data/student_roster_26.txt` relative to the
-project root in an editable checkout. The empty `phase2-gui/`, `phase3-web/`,
-and `reporting/` placeholders remain unchanged for later phases.
+project root in an editable checkout. Placeholder GUI, web, and reporting
+modules are under the application package.
