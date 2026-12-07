@@ -6,3 +6,12 @@ requirements.txt
 tests/fixtures/sample_data/*.csv
 !tests/fixtures/sample_data/OCR_Name_Attendance.csv
 !tests/fixtures/sample_data/df_fuzzy_names.csv
+.vscode/
+attendance-scans/
+build/
+data/
+dist/
+ocr_pipeline_research/
+.venv/
+venv/
+.pytest_cache/

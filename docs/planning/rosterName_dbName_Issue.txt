@@ -1,0 +1,24 @@
+The pipeline relies on 3 separate naming origins
+1. OCR Names recognized by the tesseract model 
+2. Official Roster Names used in the sign in sheet
+    - The Roster Names are reconciled with the OCR Name via FuzzyMatch
+    - Stored as (MiddleName) LastName, FirstName
+3. Names used in the DYCD databases that are extracted when Activity level audits are completed
+    - These names include StudentIDs, however are structured FirstName MiddleInit LastName
+
+Final setup to compare sign in sheet to database:
+
+Step 1 - Build once (or refresh on a schedule): roster_name → student_id lookup table, 
+    by fuzzy-matching the roster against the database. Since this is a smaller, bounded dataset, 
+    you can afford to actually spot-check the low-confidence matches by hand once, 
+    rather than silently trusting the algorithm every pipeline run.
+
+Step 2 - Run every time: ocr_name → roster_name, using your fuzzy_match_name function from before.
+
+Step 3 - Join: take the roster_name resolved in step 2, 
+    look it up in the table from step 1 to get the student ID.
+
+
+Plan:
+    - build in roster name -> db name -> student id lookup table in the DYCD Activity Level Audit via fuzzymatching
+    - Then use that lookup table as a reference when matching names to sign in sheet

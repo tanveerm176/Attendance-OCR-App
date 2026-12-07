@@ -161,7 +161,7 @@ Some older tests rely on sample image/PDF assets and fixtures; check the test ou
 | `main.py` | Compatibility launcher for the desktop application |
 | `src/attendance_ocr_app/` | Desktop and batch entry points, OCR pipeline, data models, I/O, and review UI |
 | `data/` | Configured roster text files |
-| `docs/` | [Documentation index](<docs/README.md>), workflows, architecture, and planning notes |
+| `docs/` | [Documentation index](<docs/INDEX.md>), workflows, architecture, and planning notes (Historical) |
 | `tests/` | Automated tests |
 
 The former `ocr_pipeline` and `io_utils` import paths and

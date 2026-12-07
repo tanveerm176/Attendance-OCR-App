@@ -1,0 +1,125 @@
+okay now i want this internal tool to be an exe that sits on a computer that someone can click on, enter the date, and then select the folder for their scans and it pops out an excel spreadsheet. however i also want the tool to call out to a github repo for an update so that i can continously develop it from a cli to a desktop gui or even a local host web page. what steps should i take to make that work
+
+This is a two-phase problem — packaging and auto-update — and they interact with each other, so the decisions need to be made in the right order.
+
+Phase 1 — Packaging the CLI as an EXE
+PyInstaller is the standard tool here. It bundles your Python interpreter, all dependencies, and your script into a single .exe. The key gotcha for your pipeline specifically is that Tesseract is a separate binary that PyInstaller doesn't know about — you'll need to either:
+
+Require Tesseract to be installed separately on the machine and document that as a prerequisite, or
+Bundle the Tesseract binary and its tessdata folder into the PyInstaller package manually via the --add-data flag
+Bundling is the better experience for a non-technical staff member since it's truly one-click, but it makes the .exe large (~150MB+). Given this is an internal tool that lives on one machine, that's an acceptable tradeoff.
+
+Phase 2 — Auto-Update via GitHub
+The pattern is:
+
+on launch:
+    check GitHub releases API for latest version tag
+        ↓
+    compare against local VERSION file bundled in the exe
+        ↓
+    if newer version exists:
+        prompt user: "Update available, install now? (Y/N)"
+            ↓
+        if yes:
+            download new .exe from GitHub release assets
+            replace current .exe with new one
+            relaunch
+        ↓
+    else:
+        proceed normally
+GitHub has a public REST endpoint that requires no authentication for public repos:
+
+GET https://api.github.com/repos/{you}/{repo}/releases/latest
+This returns the latest release tag and the download URL for attached assets, so your update checker just hits that endpoint on startup, compares the tag against the local VERSION file, and acts accordingly.
+
+Versioning convention — use semantic versioning (1.0.0, 1.1.0, etc.) in a VERSION file at the repo root. PyInstaller bundles this file into the exe. The update checker reads it at runtime to know what version is currently running.
+
+The GUI Evolution Path
+The auto-update mechanism is what makes the CLI → GUI → web transition seamless for the end user. They always just click the same .exe. What changes internally across versions:
+
+v1.0 — CLI wrapped in a simple input loop
+
+> Enter date (MM/DD/YYYY): 
+> Enter folder path:
+> Processing...
+> Done. Output written to audit_jan7.xlsx
+v2.0 — Desktop GUI via Tkinter
+Tkinter ships with Python's standard library so PyInstaller bundles it with no extra work. A minimal window with a date picker, folder browser button, and a progress bar replaces the CLI prompts. Same pipeline underneath, different front end.
+
+v3.0 — Local web app via Flask
+Flask runs a local server on localhost:5000 and the .exe opens the browser automatically on launch. This gives you a full browser-based UI while still being a self-contained desktop tool with no internet dependency.
+
+Recommended Steps in Order
+Finish and stabilize the pipeline code
+Add a VERSION file and tag your first GitHub release as v1.0.0 with the .exe attached as a release asset
+Write the update checker as a small standalone module updater.py — call it at the top of main.py before anything else runs
+Build the CLI exe with PyInstaller and test the update flow end to end with a dummy v1.0.1 release
+Iterate on the pipeline via normal releases — each git tag + GitHub release automatically becomes available to the exe on next launch
+When the pipeline is stable, build the Tkinter GUI as a v2.0.0 release — the staff member clicks the exe the next morning, gets prompted to update, and the CLI becomes a GUI transparently
+The update mechanism is the most important thing to get right in v1.0 because everything else depends on it working reliably. Build and test that before anything else.
+
+and how can ci/cd be incorporated into this?
+
+CI/CD fits naturally here because your release process is already version-tag driven. GitHub Actions is the right tool since your repo is already on GitHub.
+
+The Workflow
+you push code to main
+        ↓
+CI runs automatically (every push)
+    - run tests (pytest)
+    - verify PyInstaller can build without errors
+        ↓
+when ready to ship:
+you create and push a version tag (git tag v1.2.0 && git push origin v1.2.0)
+        ↓
+CD runs automatically (tag push only)
+    - run tests again
+    - PyInstaller builds the .exe
+    - GitHub Release is created with the tag
+    - .exe is attached as a release asset automatically
+        ↓
+staff member launches the tool next morning
+updater.py sees v1.2.0 on the releases API
+prompts to update
+Two Separate Workflow Files
+.github/workflows/ci.yml — runs on every push to main
+
+triggers: push to main, pull request to main
+
+steps:
+    - checkout code
+    - set up Python
+    - install dependencies
+    - run pytest
+.github/workflows/release.yml — runs only on version tag push
+
+triggers: push of tags matching v*.*.*
+
+steps:
+    - checkout code
+    - set up Python
+    - install dependencies
+    - run pytest (gate — if tests fail, no release is cut)
+    - install PyInstaller
+    - build .exe
+    - create GitHub Release using the tag
+    - upload .exe as release asset
+The gate on release.yml is the important part — the .exe only gets built and attached if tests pass, so a broken build can never reach the staff member's machine through the auto-updater.
+
+The Tesseract Problem in CI
+Your pipeline depends on Tesseract being installed on whatever machine runs the build. GitHub Actions runners are Ubuntu by default and Tesseract can be installed via apt in the workflow, but you need to make sure the PyInstaller step knows where to find it and bundles it correctly. This is the trickiest part of the CD setup and worth testing locally with PyInstaller before wiring it into the workflow.
+
+Branching Strategy to Support This
+Given you're a solo developer iterating fast, a simple two-branch model works:
+
+main        ← stable, CI runs here, releases cut from here
+dev         ← active development, merge to main when stable
+Feature work happens on dev or short-lived feature branches off dev. When a batch of changes is stable you merge to main, verify CI passes, then tag the release. This keeps main always in a releasable state and gives you a clean history of what each version contained.
+
+What This Gives You Operationally
+Once this is set up, your entire release workflow from your machine is:
+
+bash
+git tag v1.2.0
+git push origin v1.2.0
+GitHub Actions handles everything else — testing, building, packaging, publishing. The staff member's tool updates itself on next launch. You never manually build or distribute an .exe again after v1.0.0.
