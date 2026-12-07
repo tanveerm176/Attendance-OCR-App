@@ -32,5 +32,8 @@ jobs:
         - name: Install dependencies
           run: pip install -e ".[dev]" --break-system-packages
 
+        - name: Check batch entry point
+          run: attendance-ocr-batch --help
+
         - name: Run tests
           run: pytest tests/ -v

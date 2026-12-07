@@ -1,0 +1,1 @@
+"""Attendance sheet detection."""

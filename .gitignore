@@ -1,0 +1,8 @@
+__pycache__
+attendance_ocr_app.egg-info
+/output/
+.env
+requirements.txt
+tests/fixtures/sample_data/*.csv
+!tests/fixtures/sample_data/OCR_Name_Attendance.csv
+!tests/fixtures/sample_data/df_fuzzy_names.csv

@@ -1,0 +1,34 @@
+# Project Structure
+
+The OCR application is packaged under `src/attendance_ocr_app/`. It digitizes
+physical attendance sheets; the other audit stages remain separate.
+
+| Path | Purpose |
+| --- | --- |
+| `main.py` | Compatibility launcher for the desktop application |
+| `src/attendance_ocr_app/desktop.py` | Folder selection, review, and desktop export |
+| `src/attendance_ocr_app/__main__.py` | Package entry point for the desktop application |
+| `src/attendance_ocr_app/batch.py` | Headless batch entry point |
+| `src/attendance_ocr_app/core/` | OCR pipeline, configuration, constants, and exceptions |
+| `src/attendance_ocr_app/core/ingestion/` | PDF rendering |
+| `src/attendance_ocr_app/core/processing/` | Deskew, orientation, cropping, and date detection |
+| `src/attendance_ocr_app/core/detection/` | Table and row detection |
+| `src/attendance_ocr_app/core/ocr/` | Text extraction and attendance classification |
+| `src/attendance_ocr_app/core/reconciliation/` | OCR name matching |
+| `src/attendance_ocr_app/models/` | Attendance data models |
+| `src/attendance_ocr_app/io/` | Roster input and Excel output |
+| `src/attendance_ocr_app/ui/gui/` | Manual review interface |
+| `src/ocr_pipeline/`, `src/io_utils/` | Compatibility modules for the former import paths |
+| `tests/unit/` | Focused tests for individual OCR components |
+| `tests/integration/` | Pipeline, batch, export, and package integration tests |
+| `tests/e2e/` | Reserved for end-to-end tests |
+| `tests/fixtures/sample_data/` | Shared sample images, CSVs, roster, and PDF |
+| `docs/` | Application workflow and design documentation |
+| `scripts/update_check.py`, `VERSION` | Existing update support and version |
+| `updater.py` | Compatibility import for the updater |
+
+Install the project with `python -m pip install -e ".[dev]"` before running
+`python main.py`, `python -m attendance_ocr_app`, or `attendance-ocr-batch`.
+The default roster remains `data/student_roster_26.txt` relative to the
+project root in an editable checkout. Placeholder GUI, web, and reporting
+modules are under the application package.

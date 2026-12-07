@@ -14,8 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY pyproject.toml README.md ./
-COPY ocr_pipeline ./ocr_pipeline
-COPY io_utils ./io_utils
+COPY src ./src
 
 RUN python -m pip install --no-cache-dir .
 
