@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from ocr_pipeline.img_cropping import vertical_img_crop, horizontal_img_crop
+from attendance_ocr_app.core.processing.img_cropping import vertical_img_crop, horizontal_img_crop
 
 @pytest.fixture
 def sample_img():

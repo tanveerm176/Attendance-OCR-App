@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from pathlib import Path
-from ocr_pipeline.ocr import (
+from attendance_ocr_app.core.ocr.ocr import (
     preprocess_for_ocr,
     remove_red_strikethrough,
     tesseract_ocr,
@@ -57,13 +57,13 @@ def test_remove_red_strikethrough_leaves_non_red_image_unchanged():
     ],
 )
 def test_remove_strikethrough_artifacts(ocr_result, expected):
-    from ocr_pipeline.ocr import remove_strikethrough_artifacts
+    from attendance_ocr_app.core.ocr.ocr import remove_strikethrough_artifacts
 
     assert remove_strikethrough_artifacts(ocr_result) == expected
 
 
 def test_tesseract_ocr_removes_artifacts_from_primary_result(monkeypatch):
-    from ocr_pipeline import ocr
+    from attendance_ocr_app.core.ocr import ocr
 
     monkeypatch.setattr(
         ocr.pytesseract, "image_to_string", lambda _image: "™Romero~ Jason- —."
@@ -75,7 +75,7 @@ def test_tesseract_ocr_removes_artifacts_from_primary_result(monkeypatch):
 
 
 def test_tesseract_ocr_removes_artifacts_from_fallback_result(monkeypatch):
-    from ocr_pipeline import ocr
+    from attendance_ocr_app.core.ocr import ocr
 
     results = iter(["", "™Romero~ Jason- —."])
     monkeypatch.setattr(

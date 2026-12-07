@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 from openpyxl import load_workbook
 
-from io_utils.excel_output import export_attendance
-from ocr_pipeline.models import AttendanceBatch, AttendanceRecord, DailyAttendance
+from attendance_ocr_app.io.output.excel import export_attendance
+from attendance_ocr_app.models.attendance import AttendanceBatch, AttendanceRecord, DailyAttendance
 
 
 def make_record(name, attendance="Present", cleaned=None, matched=None,

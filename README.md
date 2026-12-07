@@ -160,7 +160,10 @@ Some older tests rely on sample image/PDF assets and fixtures; check the test ou
 | --- | --- |
 | `main.py` | Compatibility launcher for the desktop application |
 | `src/attendance_ocr_app/` | Desktop and batch entry points, OCR pipeline, data models, I/O, and review UI |
-| `src/ocr_pipeline/`, `src/io_utils/` | Compatibility imports for existing code |
 | `data/` | Configured roster text files |
 | `docs/` | [Documentation index](<docs/README.md>), workflows, architecture, and planning notes |
 | `tests/` | Automated tests |
+
+The former `ocr_pipeline` and `io_utils` import paths and
+`python -m ocr_pipeline.batch_cli` are no longer supported. Use `attendance_ocr_app` imports and the
+`attendance-ocr-batch` command instead.

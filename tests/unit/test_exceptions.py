@@ -1,6 +1,6 @@
 import pytest
 
-from ocr_pipeline.exceptions import (
+from attendance_ocr_app.core.exceptions import (
     OCRPipelineError,
     TableDetectionError,
     OCRExtractionError,

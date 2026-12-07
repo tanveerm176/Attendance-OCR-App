@@ -5,13 +5,13 @@ import cv2
 import numpy as np
 import pytest
 
-from ocr_pipeline import manual_review
-from ocr_pipeline.constants import RESOLVED_MANUALLY_FLAG, REVIEW_FLAGS
-from ocr_pipeline.manual_review import (
+from attendance_ocr_app.ui.gui import manual_review
+from attendance_ocr_app.core.constants import RESOLVED_MANUALLY_FLAG, REVIEW_FLAGS
+from attendance_ocr_app.ui.gui.manual_review import (
     _encode_preview,
     review_flagged_records,
 )
-from ocr_pipeline.models import AttendanceRecord, DailyAttendance
+from attendance_ocr_app.models.attendance import AttendanceRecord, DailyAttendance
 
 
 def _review_attendance() -> DailyAttendance:

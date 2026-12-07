@@ -1,29 +1,5 @@
-import importlib
 import runpy
 from pathlib import Path
-
-import pytest
-
-
-@pytest.mark.parametrize(
-    ("legacy", "current"),
-    [
-        ("ocr_pipeline.pipeline", "attendance_ocr_app.core.pipeline"),
-        ("ocr_pipeline.ingestion", "attendance_ocr_app.core.ingestion.ingestion"),
-        ("ocr_pipeline.img_cropping", "attendance_ocr_app.core.processing.img_cropping"),
-        ("ocr_pipeline.table_detection", "attendance_ocr_app.core.detection.table_detection"),
-        ("ocr_pipeline.ocr", "attendance_ocr_app.core.ocr.ocr"),
-        ("ocr_pipeline.reconciliation", "attendance_ocr_app.core.reconciliation.reconciliation"),
-        ("ocr_pipeline.models", "attendance_ocr_app.models.attendance"),
-        ("ocr_pipeline.batch_cli", "attendance_ocr_app.batch"),
-        ("ocr_pipeline.manual_review", "attendance_ocr_app.ui.gui.manual_review"),
-        ("io_utils.roster_input", "attendance_ocr_app.io.input.roster"),
-        ("io_utils.excel_output", "attendance_ocr_app.io.output.excel"),
-    ],
-)
-def test_legacy_modules_share_the_current_module(legacy, current):
-    assert importlib.import_module(legacy) is importlib.import_module(current)
-
 
 def test_package_entry_point_runs_desktop(monkeypatch):
     from attendance_ocr_app import desktop

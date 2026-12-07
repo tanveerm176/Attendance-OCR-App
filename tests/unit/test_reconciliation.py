@@ -3,15 +3,15 @@ from pathlib import Path
 
 import pandas as pd
 
-from ocr_pipeline.constants import (
+from attendance_ocr_app.core.constants import (
     EMPTY_ROW_LABEL,
     LOW_MATCH_LABEL,
     NEED_MANUAL_ENTRY_FLAG,
     STRONG_MATCH_LABEL,
     WRITTEN_NAME_MARKER,
 )
-from ocr_pipeline.exceptions import NoMatchFoundError, OCRExtractionError
-from ocr_pipeline.reconciliation import clean_ocr_name, fuzzy_match_names, match_name
+from attendance_ocr_app.core.exceptions import NoMatchFoundError, OCRExtractionError
+from attendance_ocr_app.core.reconciliation.reconciliation import clean_ocr_name, fuzzy_match_names, match_name
 
 SAMPLE_OCR_NAME = 'Ciutron, Tyler 7 |'
 SAMPLE_DATA = Path(__file__).resolve().parents[1] / "fixtures" / "sample_data"

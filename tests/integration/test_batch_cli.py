@@ -5,10 +5,10 @@ import numpy as np
 import pytest
 from openpyxl import load_workbook
 
-from io_utils.excel_output import export_attendance
-from ocr_pipeline import batch_cli
-from ocr_pipeline.batch_cli import process_pdf_folder
-from ocr_pipeline.models import AttendanceBatch, AttendanceRecord, DailyAttendance
+from attendance_ocr_app.io.output.excel import export_attendance
+from attendance_ocr_app import batch as batch_cli
+from attendance_ocr_app.batch import process_pdf_folder
+from attendance_ocr_app.models.attendance import AttendanceBatch, AttendanceRecord, DailyAttendance
 
 
 def make_record(name, attendance="Present"):

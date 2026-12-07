@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from main import build_excel_output, process_pdf_folder
-from ocr_pipeline.models import AttendanceBatch, AttendanceRecord, DailyAttendance
+from attendance_ocr_app.models.attendance import AttendanceBatch, AttendanceRecord, DailyAttendance
 
 
 class FakePipeline:

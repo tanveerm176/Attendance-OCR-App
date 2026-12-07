@@ -1,7 +1,7 @@
 import pytest
 import cv2
 import numpy as np
-from ocr_pipeline.table_detection import (
+from attendance_ocr_app.core.detection.table_detection import (
     get_vertical_line_positions,
     get_horizontal_line_positions,
     split_student_rows_and_handwritten_region,

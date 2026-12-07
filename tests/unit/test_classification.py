@@ -1,6 +1,6 @@
 from pathlib import Path
 import cv2
-from ocr_pipeline.classification import classify_attendance
+from attendance_ocr_app.core.ocr.classification import classify_attendance
 
 SAMPLE_DATA = Path(__file__).resolve().parents[1] / "fixtures" / "sample_data"
 PRESENT_CELL = SAMPLE_DATA / "present_cell.png"

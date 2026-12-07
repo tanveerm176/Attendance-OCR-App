@@ -2,7 +2,7 @@ import fitz
 import numpy as np
 import pytest
 from pathlib import Path
-from ocr_pipeline.ingestion import pdf_to_image
+from attendance_ocr_app.core.ingestion.ingestion import pdf_to_image
 
 
 def test_load_pdf_returns_rgb_numpy_arrays_for_each_page(tmp_path):
