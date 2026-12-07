@@ -31,3 +31,6 @@ attendance-ocr-batch = "attendance_ocr_app.batch:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["attendance_ocr_app*", "ocr_pipeline*", "io_utils*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

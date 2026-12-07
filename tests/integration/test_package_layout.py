@@ -39,7 +39,7 @@ def test_package_entry_point_runs_desktop(monkeypatch):
 def test_default_roster_stays_at_project_root():
     from attendance_ocr_app.io.input.roster import ROSTER_PATH
 
-    assert ROSTER_PATH == Path(__file__).resolve().parents[1] / "data" / "student_roster_26.txt"
+    assert ROSTER_PATH == Path(__file__).resolve().parents[2] / "data" / "student_roster_26.txt"
 
 
 def test_updater_compatibility_and_version_file():
@@ -47,5 +47,5 @@ def test_updater_compatibility_and_version_file():
     from scripts import update_check
 
     assert updater is update_check
-    assert update_check.VERSION_FILE == Path(__file__).resolve().parents[1] / "VERSION"
+    assert update_check.VERSION_FILE == Path(__file__).resolve().parents[2] / "VERSION"
     assert update_check.get_local_version()

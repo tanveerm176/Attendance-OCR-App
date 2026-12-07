@@ -147,6 +147,11 @@ Run the suite from the repository root:
 python -m pytest
 ```
 
+Tests are organized under `tests/unit/` and `tests/integration/`, with shared
+assets in `tests/fixtures/sample_data/`. `tests/e2e/` is reserved for future
+end-to-end tests. Pytest discovers the suite via `pyproject.toml`; the
+alternative configuration can be selected with `python -m pytest -c config/pytest.ini`.
+
 Some older tests rely on sample image/PDF assets and fixtures; check the test output for environment-specific missing-resource failures.
 
 ## Project layout

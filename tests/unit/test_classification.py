@@ -2,8 +2,9 @@ from pathlib import Path
 import cv2
 from ocr_pipeline.classification import classify_attendance
 
-PRESENT_CELL = Path('tests/sample_data/present_cell.png')
-ABSENT_CELL = Path('tests/sample_data/absent_cell.png')
+SAMPLE_DATA = Path(__file__).resolve().parents[1] / "fixtures" / "sample_data"
+PRESENT_CELL = SAMPLE_DATA / "present_cell.png"
+ABSENT_CELL = SAMPLE_DATA / "absent_cell.png"
 
 present_img = cv2.imread(PRESENT_CELL)
 assert present_img is not None

@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 
 import pandas as pd
 
@@ -13,11 +14,12 @@ from ocr_pipeline.exceptions import NoMatchFoundError, OCRExtractionError
 from ocr_pipeline.reconciliation import clean_ocr_name, fuzzy_match_names, match_name
 
 SAMPLE_OCR_NAME = 'Ciutron, Tyler 7 |'
-SAMPLE_DF = pd.read_csv('tests/sample_data/OCR_Name_Attendance.csv')
+SAMPLE_DATA = Path(__file__).resolve().parents[1] / "fixtures" / "sample_data"
+SAMPLE_DF = pd.read_csv(SAMPLE_DATA / "OCR_Name_Attendance.csv")
 
 def build_roster():
     student_roster = []
-    with open("tests/sample_data/sample_roster.txt", "r", encoding="utf-8") as file:
+    with open(SAMPLE_DATA / "sample_roster.txt", "r", encoding="utf-8") as file:
         for line in file:
             comma_stripped_name = re.sub(r',', '', line)
             student_roster.append(comma_stripped_name)
@@ -27,10 +29,10 @@ def test_clean_ocr_name():
     clean_sample_name = clean_ocr_name(SAMPLE_OCR_NAME)
     assert clean_sample_name == 'Ciutron Tyler'
 
-def test_fuzzy_match_names():
+def test_fuzzy_match_names(tmp_path):
     student_roster_list = build_roster()
     df_fuzzy_names = fuzzy_match_names(SAMPLE_DF, student_roster_list, name_col='OCR Names')
-    df_fuzzy_names.to_csv("tests/sample_data/df_fuzzy_names.csv", index=False)
+    df_fuzzy_names.to_csv(tmp_path / "df_fuzzy_names.csv", index=False)
 
 
 def test_blank_name_in_empty_attendance_cell_is_not_flagged_for_manual_review():

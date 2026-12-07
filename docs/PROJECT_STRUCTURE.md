@@ -19,7 +19,10 @@ physical attendance sheets; the other audit stages remain separate.
 | `src/attendance_ocr_app/io/` | Roster input and Excel output |
 | `src/attendance_ocr_app/ui/gui/` | Manual review interface |
 | `src/ocr_pipeline/`, `src/io_utils/` | Compatibility modules for the former import paths |
-| `tests/` | Automated tests and sample data |
+| `tests/unit/` | Focused tests for individual OCR components |
+| `tests/integration/` | Pipeline, batch, export, and package integration tests |
+| `tests/e2e/` | Reserved for end-to-end tests |
+| `tests/fixtures/sample_data/` | Shared sample images, CSVs, roster, and PDF |
 | `docs/` | Application workflow and design documentation |
 | `scripts/update_check.py`, `VERSION` | Existing update support and version |
 | `updater.py` | Compatibility import for the updater |
