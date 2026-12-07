@@ -24,7 +24,7 @@ The app assists with transcription; review the output before using it as an auth
 - A roster file at `data/student_roster_26.txt`
 - Scanned attendance sheets in PDF format
 
-The default roster is configured in [`io_utils/roster_input.py`](<io_utils/roster_input.py>). Names are loaded from one line per student.
+The default roster is configured in [`roster.py`](<src/attendance_ocr_app/io/input/roster.py>). Names are loaded from one line per student.
 
 ## Setup
 
@@ -133,7 +133,7 @@ Image crops are temporary in-memory data used by the review interface. They are 
 | `fuzzy_match_threshold` | `80` | Scores below this are marked `Low Match - Needs Review` |
 | `low_match_floor` | `30` | Scores below this are treated as no match |
 
-The matching thresholds are defined on [`PipelineConfig`](<ocr_pipeline/config.py>).
+The matching thresholds are defined on [`PipelineConfig`](<src/attendance_ocr_app/core/config.py>).
 
 ## OCR data flow
 
@@ -153,9 +153,9 @@ Some older tests rely on sample image/PDF assets and fixtures; check the test ou
 
 | Path | Purpose |
 | --- | --- |
-| `main.py` | Folder selection, PDF batch processing, manual-review callback, and Excel export |
-| `ocr_pipeline/` | PDF ingestion, table detection, cropping, OCR, classification, reconciliation, and manual review |
-| `io_utils/` | Roster loading and Excel output/formatting |
+| `main.py` | Compatibility launcher for the desktop application |
+| `src/attendance_ocr_app/` | Desktop and batch entry points, OCR pipeline, data models, I/O, and review UI |
+| `src/ocr_pipeline/`, `src/io_utils/` | Compatibility imports for existing code |
 | `data/` | Configured roster text files |
 | `docs/` | Application workflow, design notes, and OCR data-flow documentation |
 | `tests/` | Automated tests |
