@@ -2,7 +2,7 @@
 
 The Attendance OCR App processes scanned attendance-sheet PDFs, extracts student names and sign-in status, compares extracted names with a roster, and exports results to Excel. Rows that need human attention can be reviewed in a Tkinter window that displays the name crop and lets the operator select a roster name.
 
-> Review the [SONYC Audit Application Flowchart](<docs/SONYC Audit Application Flowchart.pdf>) for the application's high-level workflow. The OCR-specific steps are documented in [OCR Data Flow](<docs/OCR_DATA_FLOW.md>).
+> Review the [SONYC Audit Application Flowchart](<docs/workflows/SONYC Audit Application Flowchart.pdf>) for the application's high-level workflow. The OCR-specific steps are documented in [OCR Data Flow](<docs/architecture/OCR_DATA_FLOW.md>).
 
 ## What the app does
 
@@ -137,7 +137,7 @@ The matching thresholds are defined on [`PipelineConfig`](<src/attendance_ocr_ap
 
 ## OCR data flow
 
-The extraction and per-record handoff are described in [docs/OCR_DATA_FLOW.md](<docs/OCR_DATA_FLOW.md>). This covers PDF rendering, page/table processing, name OCR, attendance classification, roster reconciliation, crop-based manual review, and export handoff.
+The extraction and per-record handoff are described in [OCR Data Flow](<docs/architecture/OCR_DATA_FLOW.md>). This covers PDF rendering, page/table processing, name OCR, attendance classification, roster reconciliation, crop-based manual review, and export handoff.
 
 ## Tests
 
@@ -162,5 +162,5 @@ Some older tests rely on sample image/PDF assets and fixtures; check the test ou
 | `src/attendance_ocr_app/` | Desktop and batch entry points, OCR pipeline, data models, I/O, and review UI |
 | `src/ocr_pipeline/`, `src/io_utils/` | Compatibility imports for existing code |
 | `data/` | Configured roster text files |
-| `docs/` | Application workflow, design notes, and OCR data-flow documentation |
+| `docs/` | [Documentation index](<docs/README.md>), workflows, architecture, and planning notes |
 | `tests/` | Automated tests |

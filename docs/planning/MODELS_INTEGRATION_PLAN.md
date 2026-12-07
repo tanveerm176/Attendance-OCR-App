@@ -40,7 +40,7 @@ design is not complete in every respect.
   Pipeline tests exercise per-run dates, record ordering, normal and
   handwritten review crops, and array-safe model equality.
 
-See [OCR_DATA_FLOW.md](./OCR_DATA_FLOW.md) for the current processing flow.
+See [OCR_DATA_FLOW.md](../architecture/OCR_DATA_FLOW.md) for the current processing flow.
 
 ## Remaining work and deviations
 
