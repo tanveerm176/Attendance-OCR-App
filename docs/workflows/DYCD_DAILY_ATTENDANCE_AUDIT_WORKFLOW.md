@@ -65,7 +65,9 @@ Once approved, preserve the relationship between each internal name and its DYCD
 **Inputs:**
 
 - Scanned Daily Attendance sheets in PDF format, organized in a folder for processing.
-- The OCR application's configured roster of internal attendance-sheet names. The current application reads this from `data/student_roster_26.txt`.
+- The OCR application's local SQLite database. The selected attendance folder
+  name (for example, `SONYC1` or `SONYC2`) selects the roster of internal
+  attendance-sheet names used for OCR matching and review.
 
 **Run the application:** From the OCR application's project directory, run:
 

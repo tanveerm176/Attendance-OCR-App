@@ -6,8 +6,10 @@ review stages.
 
 ## Processing
 
-1. The desktop entry point selects a folder, loads a roster, and creates an
-   `OCRPipeline`. The headless CLI accepts paths and an optional host-visible
+1. The desktop entry point selects a group folder, derives its roster group
+   from the folder name, loads that group's internal names from SQLite, and
+   creates an `OCRPipeline`. The headless CLI follows the same group-folder
+   convention and accepts an optional text-roster override and host-visible
    source path prefix.
 2. Each workflow discovers PDFs in case-insensitive filename order and calls
    `OCRPipeline.run` for each one. The result is a `DailyAttendance` holding

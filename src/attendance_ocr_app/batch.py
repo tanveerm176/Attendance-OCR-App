@@ -118,16 +118,22 @@ def run_batch(
     """Configure the OCR pipeline, process the input folder, and export Excel.
 
     Args:
-        input_dir: Directory containing the PDF attendance sheets.
+        input_dir: Group folder containing the PDF attendance sheets. When
+            using the database roster, the folder name must match a roster
+            group, such as ``SONYC1`` or ``SONYC2``.
         output_path: Destination path for the generated workbook.
-        roster_path: Optional text file to use instead of the configured roster.
+        roster_path: Optional text file to use instead of the database roster.
         source_path_root: Optional path prefix to record in source links,
             useful when the process runs in Docker but users need host paths.
 
     Returns:
         The output workbook path.
     """
-    roster = build_roster(roster_path) if roster_path is not None else build_roster()
+    if roster_path is not None:
+        roster = build_roster(roster_path=roster_path)
+    else:
+        roster = build_roster(group_name=input_dir.name)
+
     pipeline = OCRPipeline(config=PipelineConfig(roster=roster))
     attendance_batch = process_pdf_folder(
         input_dir,
@@ -165,7 +171,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--input-dir",
         type=Path,
         required=True,
-        help="Directory containing PDF attendance sheets",
+        help=(
+            "Group folder containing PDF attendance sheets; the folder name "
+            "must match a database roster group unless --roster is provided"
+        ),
     )
     parser.add_argument(
         "--output",
@@ -176,7 +185,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--roster",
         type=Path,
-        help="Optional roster text file; defaults to the configured roster path",
+        help=(
+            "Optional text roster file; when provided, the database roster "
+            "and folder-name group lookup are bypassed"
+        ),
     )
     parser.add_argument(
         "--source-path-root",

@@ -21,10 +21,12 @@ The app assists with transcription; review the output before using it as an auth
 - Windows
 - Python 3.10 or newer
 - Tesseract OCR installed separately from Python packages
-- A roster file at `data/student_roster_26.txt`
-- Scanned attendance sheets in PDF format
+- A local SQLite roster database at `data/student_roster.sqlite`
+- Scanned attendance sheets in PDF format, separated into group folders such
+  as `data/attendance_scans/SONYC1` and `data/attendance_scans/SONYC2`
 
-The default roster is configured in [`roster.py`](<src/attendance_ocr_app/io/input/roster.py>). Names are loaded from one line per student.
+The database contains DYCD IDs and names alongside internal sign-in-sheet
+names. OCR matching and manual review use only the internal names.
 
 ## Setup
 
@@ -45,6 +47,18 @@ TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
 
 The application loads `.env` at startup. Do not commit machine-specific `.env` settings.
 
+To initialize the local student database, place the authorized crosswalk
+workbook at `data/DYCD_OCR_Crosswalk.xlsx`, then run these commands from the
+repository root:
+
+```powershell
+python scripts/init_student_db.py
+python scripts/import_student_crosswalk.py
+```
+
+The database, crosswalk workbook, and attendance scans are local data and are
+excluded from Git.
+
 ## Run the app
 
 From the repository root:
@@ -53,7 +67,12 @@ From the repository root:
 python main.py
 ```
 
-When prompted, choose the folder containing the PDFs. The app processes PDF files in case-insensitive filename order. For each PDF, it runs OCR and reconciliation, then opens the visual review window if records need review. Review is per PDF, before the app moves on to the next PDF.
+When prompted, choose one group's folder containing PDFs, such as
+`data/attendance_scans/SONYC1`. The folder name selects the matching database
+roster, so choose the `SONYC1` or `SONYC2` folder rather than their parent.
+The app processes PDF files in case-insensitive filename order. For each PDF,
+it runs OCR and reconciliation, then opens the visual review window if records
+need review. Review is per PDF, before the app moves on to the next PDF.
 
 ### Headless batch processing
 
@@ -61,11 +80,16 @@ For Docker or other headless environments, run the batch entry point instead of 
 
 ```powershell
 attendance-ocr-batch `
-  --input-dir .\attendance-scans `
+  --input-dir .\data\attendance_scans\SONYC1 `
   --output .\output\attendance.xlsx
 ```
 
-The configured roster at `data/student_roster_26.txt` is used by default in an editable checkout; it is not bundled with the package or Docker image. Pass `--roster` to use a different roster. Each date worksheet ends with a `Source PDF Path` column containing a clickable PDF filename; the hyperlink cell is merged across rows from the same source PDF. When running in Docker, `--source-path-root` can point the hyperlink at the corresponding host-side input directory, for example `--source-path-root "C:\Attendance\Input"`.
+The folder name selects the roster group. Pass `--roster` to use a text roster
+file instead of the database. Each date worksheet ends with a `Source PDF Path`
+column containing a clickable PDF filename; the hyperlink cell is merged across
+rows from the same source PDF. When running in Docker, `--source-path-root` can
+point the hyperlink at the corresponding host-side input directory, for example
+`--source-path-root "C:\Attendance\Input"`.
 
 **Note: The headless CLI is temporary and to be replaced by a local web application in a future planned update**
 
@@ -160,7 +184,7 @@ Some older tests rely on sample image/PDF assets and fixtures; check the test ou
 | --- | --- |
 | `main.py` | Compatibility launcher for the desktop application |
 | `src/attendance_ocr_app/` | Desktop and batch entry points, OCR pipeline, data models, I/O, and review UI |
-| `data/` | Configured roster text files |
+| `data/` | Local SQLite roster database, crosswalk workbook, and attendance scans |
 | `docs/` | [Documentation index](<docs/INDEX.md>), workflows, architecture, and planning notes (Historical) |
 | `tests/` | Automated tests |
 

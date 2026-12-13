@@ -151,11 +151,17 @@ def test_export_uses_local_path_when_other_sheet_has_display_path(tmp_path):
 
 
 def test_run_batch_creates_workbook_with_host_source_paths(tmp_path, monkeypatch):
-    input_dir = tmp_path / "input"
+    input_dir = tmp_path / "SONYC1"
     input_dir.mkdir()
     (input_dir / "sheet.pdf").touch()
     output_path = tmp_path / "output" / "attendance.xlsx"
-    monkeypatch.setattr(batch_cli, "build_roster", lambda: ["Student"])
+    roster_calls = []
+
+    def fake_build_roster(*, roster_path=None, group_name=None):
+        roster_calls.append((roster_path, group_name))
+        return ["Student"]
+
+    monkeypatch.setattr(batch_cli, "build_roster", fake_build_roster)
     monkeypatch.setattr(batch_cli, "OCRPipeline", lambda config: FakePipeline())
 
     result = batch_cli.run_batch(
@@ -163,7 +169,28 @@ def test_run_batch_creates_workbook_with_host_source_paths(tmp_path, monkeypatch
     )
 
     assert result == output_path
+    assert roster_calls == [(None, "SONYC1")]
     worksheet = load_workbook(output_path)["10-21-2026"]
     assert worksheet["B2"].value == "sheet"
     assert worksheet["H2"].value == "sheet.pdf"
     assert worksheet["H2"].hyperlink.target == "file:///C:/Attendance/Input/sheet.pdf"
+
+
+def test_run_batch_uses_explicit_text_roster_without_folder_group(tmp_path, monkeypatch):
+    input_dir = tmp_path / "custom-input-name"
+    input_dir.mkdir()
+    (input_dir / "sheet.pdf").touch()
+    roster_path = tmp_path / "custom-roster.txt"
+    output_path = tmp_path / "output" / "attendance.xlsx"
+    roster_calls = []
+
+    def fake_build_roster(*, roster_path=None, group_name=None):
+        roster_calls.append((roster_path, group_name))
+        return ["Student"]
+
+    monkeypatch.setattr(batch_cli, "build_roster", fake_build_roster)
+    monkeypatch.setattr(batch_cli, "OCRPipeline", lambda config: FakePipeline())
+
+    batch_cli.run_batch(input_dir, output_path, roster_path=roster_path)
+
+    assert roster_calls == [(roster_path, None)]

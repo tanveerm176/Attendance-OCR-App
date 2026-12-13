@@ -28,6 +28,8 @@ physical attendance sheets; the other audit stages remain separate.
 
 Install the project with `python -m pip install -e ".[dev]"` before running
 `python main.py`, `python -m attendance_ocr_app`, or `attendance-ocr-batch`.
-The default roster remains `data/student_roster_26.txt` relative to the
-project root in an editable checkout. Placeholder GUI, web, and reporting
-modules are under the application package.
+The local database at `data/student_roster.sqlite` is initialized from the
+crosswalk workbook using `scripts/init_student_db.py` and
+`scripts/import_student_crosswalk.py`. The selected attendance folder name
+identifies which roster group the OCR workflow loads. Placeholder GUI, web,
+and reporting modules are under the application package.

@@ -20,12 +20,14 @@ from attendance_ocr_app.ui.gui.manual_review import review_flagged_records
 from attendance_ocr_app.models.attendance import AttendanceBatch, DailyAttendance
 
 def prompt_for_pdf_folder() -> Path:
-    """Ask the user to select the folder containing scanned sign-in sheets."""
+    """Ask the user to select one group's folder of scanned sign-in sheets."""
     root = tk.Tk()
     root.withdraw()  # hide the empty root window, only show the dialog
 
     try:
-        selected = filedialog.askdirectory(title="Select folder of scanned sign-in sheets")
+        selected = filedialog.askdirectory(
+            title="Select a group folder of scanned sign-in sheets"
+        )
     finally:
         root.destroy()
 
@@ -102,7 +104,7 @@ def main():
     # Start the timer
     start_time = time.perf_counter()  
     
-    roster = build_roster()
+    roster = build_roster(group_name=folder_path.name)
     config = PipelineConfig(roster=roster)
     pipeline = OCRPipeline(config=config)
 

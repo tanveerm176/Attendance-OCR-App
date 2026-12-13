@@ -12,10 +12,10 @@ def test_package_entry_point_runs_desktop(monkeypatch):
     assert calls == ["started"]
 
 
-def test_default_roster_stays_at_project_root():
-    from attendance_ocr_app.io.input.roster import ROSTER_PATH
+def test_default_roster_database_stays_at_project_root():
+    from attendance_ocr_app.io.input.roster import ROSTER_DB_PATH
 
-    assert ROSTER_PATH == Path(__file__).resolve().parents[2] /  "data" / "attendance_scans" / "SONYC1"/ "SONYC1_Roster.txt"
+    assert ROSTER_DB_PATH == Path(__file__).resolve().parents[2] / "data" / "student_roster.sqlite"
 
 
 def test_updater_compatibility_and_version_file():

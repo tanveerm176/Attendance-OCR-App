@@ -26,9 +26,9 @@ selecting the appropriate group.
   and group-filtered roster lookup. Validate duplicate/blank key values and
   import atomically so an invalid workbook does not partially update the
   database.
-- Require a group for the database-backed roster in each run, exposed in both
-  the CLI and desktop workflow. Keep the existing explicit text-roster CLI
-  override available.
+- Infer the group from the selected input folder name in both the CLI and
+  desktop workflow. Keep the existing explicit text-roster CLI override
+  available.
 - The OCR and manual-review roster contains only internal sign-in-sheet names;
   DYCD fields stay out of those UI and export paths.
 
@@ -38,8 +38,8 @@ selecting the appropriate group.
    Excel crosswalk importer.
 2. Add group-filtered database roster lookup and keep the explicit text-roster
    override working.
-3. Add required group selection to the CLI and desktop workflow and pass it to
-   the roster lookup.
+3. Infer the roster group from the selected input folder in both the CLI and
+   desktop workflow, then pass it to the roster lookup.
 4. Add focused tests and update directly related documentation; verify both
    import behavior and the unchanged OCR/manual-review name flow.
 
@@ -47,6 +47,8 @@ selecting the appropriate group.
 
 - Map the workbook's Group column to a row in `rosters`; the student table
   stores the roster foreign key rather than repeating the group name.
+- The scan folders are already separated and named `SONYC1` and `SONYC2`, so
+  processing the group folder removes the need for a separate group prompt.
 - Tests should use temporary databases and synthetic workbooks, not real
   student records.
 - `data/` is already ignored by Git. Confirm this remains true for the new
