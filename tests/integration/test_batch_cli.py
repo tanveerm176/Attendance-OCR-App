@@ -155,6 +155,7 @@ def test_run_batch_creates_workbook_with_host_source_paths(tmp_path, monkeypatch
     input_dir.mkdir()
     (input_dir / "sheet.pdf").touch()
     output_path = tmp_path / "output" / "attendance.xlsx"
+    output_path.parent.mkdir()
     roster_calls = []
 
     def fake_build_roster(*, roster_path=None, group_name=None):
@@ -163,9 +164,10 @@ def test_run_batch_creates_workbook_with_host_source_paths(tmp_path, monkeypatch
 
     monkeypatch.setattr(batch_cli, "build_roster", fake_build_roster)
     monkeypatch.setattr(batch_cli, "OCRPipeline", lambda config: FakePipeline())
+    monkeypatch.setattr(batch_cli, "build_excel_output", lambda folder: output_path)
 
     result = batch_cli.run_batch(
-        input_dir, output_path, source_path_root=r"C:\Attendance\Input"
+        input_dir, source_path_root=r"C:\Attendance\Input"
     )
 
     assert result == output_path
@@ -182,6 +184,7 @@ def test_run_batch_uses_explicit_text_roster_without_folder_group(tmp_path, monk
     (input_dir / "sheet.pdf").touch()
     roster_path = tmp_path / "custom-roster.txt"
     output_path = tmp_path / "output" / "attendance.xlsx"
+    output_path.parent.mkdir()
     roster_calls = []
 
     def fake_build_roster(*, roster_path=None, group_name=None):
@@ -190,7 +193,24 @@ def test_run_batch_uses_explicit_text_roster_without_folder_group(tmp_path, monk
 
     monkeypatch.setattr(batch_cli, "build_roster", fake_build_roster)
     monkeypatch.setattr(batch_cli, "OCRPipeline", lambda config: FakePipeline())
+    monkeypatch.setattr(batch_cli, "build_excel_output", lambda folder: output_path)
 
-    batch_cli.run_batch(input_dir, output_path, roster_path=roster_path)
+    batch_cli.run_batch(input_dir, roster_path=roster_path)
 
     assert roster_calls == [(roster_path, None)]
+
+
+def test_batch_cli_rejects_output_path_override(tmp_path, monkeypatch):
+    monkeypatch.setattr(batch_cli, "run_batch", lambda *args, **kwargs: None)
+
+    with pytest.raises(SystemExit) as error:
+        batch_cli.main(
+            [
+                "--input-dir",
+                str(tmp_path),
+                "--output",
+                str(tmp_path / "attendance.xlsx"),
+            ]
+        )
+
+    assert error.value.code == 2

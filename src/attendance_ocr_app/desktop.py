@@ -8,7 +8,7 @@ import itertools
 import tkinter as tk
 import pandas as pd
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog
 
@@ -16,6 +16,7 @@ from attendance_ocr_app.core.config import PipelineConfig
 from attendance_ocr_app.core.pipeline import OCRPipeline
 from attendance_ocr_app.io.input.roster import build_roster
 from attendance_ocr_app.io.output.excel import export_attendance
+from attendance_ocr_app.io.output.paths import build_excel_output
 from attendance_ocr_app.ui.gui.manual_review import review_flagged_records
 from attendance_ocr_app.models.attendance import AttendanceBatch, DailyAttendance
 
@@ -84,17 +85,6 @@ def process_pdf_folder(folder_path: Path, pipeline: OCRPipeline,
         attendance_batch.attendance_sheets.append(daily_attendance)
 
     return attendance_batch
-
-
-def build_excel_output(folder_path: Path, run_date: date | None = None) -> Path:
-    """Create the output directory and return a dated workbook path for a folder."""
-    output_dir = Path("./output")
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    if run_date is None:
-        run_date = datetime.now().date()
-    filename = f"{folder_path.name}_{run_date.strftime('%m-%d-%Y')}.xlsx"
-    return output_dir / filename
 
 
 def main():

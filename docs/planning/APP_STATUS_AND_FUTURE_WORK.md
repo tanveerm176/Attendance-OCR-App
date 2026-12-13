@@ -37,7 +37,7 @@ When run as a Python script (or packaged executable):
 3. A timer starts, and `build_roster()` reads the roster file configured in `io_utils/roster_input.py` (`data/SONYC2_roster.txt`).
 4. `PipelineConfig` is created with that roster. `process_pdf_folder()` finds PDFs directly inside the selected folder in case-insensitive filename order, runs each through `OCRPipeline.run(pdf_path)`, and concatenates the resulting DataFrames. Nested folders are not scanned.
 5. If the folder contains no PDFs, processing stops with a `ValueError`. Otherwise, the combined DataFrame is printed in full.
-6. `build_excel_output()` creates `./output` relative to the current working directory and forms a `<folder>_MM-DD-YYYY.xlsx` path using the current date. `export_attendance()` groups the combined DataFrame by its `Date` column and writes one worksheet per date. Worksheet names use `MM-DD-YYYY` because Excel forbids `/` in worksheet names; the `Date` cells are formatted as `MM/DD/YYYY`. Cells are centered without wrapping, populated cells receive thin borders, and header/attendance/review rows receive distinct fills. Column widths are sized to content and shared across all date sheets.
+6. The desktop and batch entry points use the shared `build_excel_output()` helper in `src/attendance_ocr_app/io/output/paths.py`. It writes timestamped `<folder>_MM-DD-YYYY_HH-MM-SS-ffffff.xlsx` workbooks to the repository-root `excel_output/` directory, independent of the current working directory. `export_attendance()` groups records by their sheet date and writes one worksheet per date.
 7. The app prints a row-count/output message and elapsed time.
 
 The `prompt_for_date()` function validates `MM/DD/YYYY`, but its call is not part of the current workflow. The pipeline may set `DailySheet.sheet_date` by OCR when it identifies a sufficiently tall first-page header. Sheet dates remain in the combined data, while the workbook filename uses the folder name and current processing date.
@@ -74,7 +74,7 @@ main.py starts
    |
    +--> Concatenate per-PDF DataFrames and print result
    |
-   +--> Build folder-and-current-date output path under ./output
+   +--> Build timestamped workbook path under repository-root excel_output/
    |
    +--> Export one worksheet per date with formatting (pandas/openpyxl)
    |
@@ -110,7 +110,7 @@ The pipeline returns an extracted/reconciled DataFrame with `Date`, `ocr_raw`, `
 | `ocr_pipeline/classification.py` | Uses HSV and RGB channel comparisons to classify marks as `Present`, `Absent`, or `EMPTY CELL`. |
 | `ocr_pipeline/reconciliation.py` | Cleans OCR text, fuzzy-matches the roster, and adds match scores and review/error flags. |
 | `ocr_pipeline/detect_date.py` | Attempts to OCR and parse a printed date from a page header. This is used conditionally and is not a reliable user-input replacement yet. |
-| `ocr_pipeline/config.py` | Pipeline column boundaries, roster, fuzzy-match thresholds, and environment-derived `DPI`, `S3_BUCKET`, and `OUTPUT_DIR`. In current code, `DPI` is used; `S3_BUCKET` and `OUTPUT_DIR` are not wired into the processing/export path. |
+| `ocr_pipeline/config.py` | Pipeline column boundaries, roster, fuzzy-match thresholds, and environment-derived `DPI` and `S3_BUCKET`. Excel workbooks are written to the repository-root `excel_output/` directory. |
 | `ocr_pipeline/models.py` | Declares `AttendanceRecord` and `DailySheet` dataclasses. Current pipeline output is a DataFrame, not a list of these record instances. |
 | `io_utils/roster_input.py` | Loads and strips lines from the configured local roster text file. It does not currently accept a user-selected roster path or validate an empty/duplicate roster. |
 | `io_utils/excel_output.py` | Groups concatenated attendance rows by date into separate worksheets, formats the `Date` column, and applies shared column widths across sheets. |
@@ -123,7 +123,7 @@ The pipeline returns an extracted/reconciled DataFrame with `Date`, `ocr_raw`, `
 - `DPI` defaults to 300 and controls PDF render resolution.
 - `TESSERACT_CMD` may be set in the environment or `.env`; without it, the Tesseract executable must be on `PATH`.
 - The roster is currently loaded from `data/SONYC2_roster.txt` relative to the project, not selected at runtime.
-- Excel output is written beneath `./output`, relative to the process's working directory. `OUTPUT_DIR` is currently not used by `main.py`.
+- Desktop and batch Excel output is written to the repository-root `excel_output/` directory, independent of the process's working directory.
 - Runtime dependencies include the Python packages used by the code (including PyMuPDF, OpenCV, NumPy, pandas, pytesseract, RapidFuzz, python-dotenv, and openpyxl) plus the Tesseract executable.
 - The docs mention a PyInstaller spec/build path, but a successful packaged build and the required bundled/external Tesseract setup are not verified by this status review.
 
@@ -153,7 +153,6 @@ These items consolidate unfinished work noted across the docs and compare them w
 - [ ] Implement multi core processing  
 - [ ] Restore a validated date prompt as the reliable fallback; pass the date explicitly instead of relying on mutable `DailySheet.sheet_date` class state.
 - [ ] Define a clear date policy: use the detected date when OCR succeeds, and provide a manual-entry fallback when date detection fails. Add tests for invalid/missing date and multi-page PDFs.
-- [ ] Decide whether output should be relative to the executable/project or user-selected; wire `OUTPUT_DIR` or remove/document it. Current output path and export behavior have focused tests.
 - [ ] Add a friendly error path for canceled selection, bad/corrupt PDFs, missing roster, missing Tesseract, table-detection failures, date failures, and Excel write failures.
 - [ ] Validate the roster (file exists, non-empty entries, duplicates) and surface configuration/dependency problems before processing.
 - [ ] Add a maximum-skew threshold: identify and reject PDFs whose detected skew is above 0.5 degrees, with a clear error explaining that excessive skew can cause vertical-line detection to fail. Investigate expanding the image border before deskewing so rotation does not clip content.

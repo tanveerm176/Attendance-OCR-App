@@ -73,6 +73,9 @@ roster, so choose the `SONYC1` or `SONYC2` folder rather than their parent.
 The app processes PDF files in case-insensitive filename order. For each PDF,
 it runs OCR and reconciliation, then opens the visual review window if records
 need review. Review is per PDF, before the app moves on to the next PDF.
+Generated workbooks from both desktop and batch runs are placed in the
+repository-root `excel_output/` folder. Filenames include the group, date, and
+time so repeated runs do not overwrite earlier workbooks.
 
 ### Headless batch processing
 
@@ -80,15 +83,16 @@ For Docker or other headless environments, run the batch entry point instead of 
 
 ```powershell
 attendance-ocr-batch `
-  --input-dir .\data\attendance_scans\SONYC1 `
-  --output .\output\attendance.xlsx
+  --input-dir .\data\attendance_scans\SONYC1
 ```
 
 The folder name selects the roster group. Pass `--roster` to use a text roster
-file instead of the database. Each date worksheet ends with a `Source PDF Path`
-column containing a clickable PDF filename; the hyperlink cell is merged across
-rows from the same source PDF. When running in Docker, `--source-path-root` can
-point the hyperlink at the corresponding host-side input directory, for example
+file instead of the database. The generated workbook is saved to
+`excel_output/` with a group, date, and time in its filename.
+Each date worksheet ends with a `Source PDF Path` column containing a clickable
+PDF filename; the hyperlink cell is merged across rows from the same source
+PDF. When running in Docker, `--source-path-root` can point the hyperlink at the
+corresponding host-side input directory, for example
 `--source-path-root "C:\Attendance\Input"`.
 
 **Note: The headless CLI is temporary and to be replaced by a local web application in a future planned update**
@@ -103,16 +107,17 @@ To run it locally on a machine with Docker installed, build the image from the r
 docker build -t attendance-ocr:local .
 ```
 
-Mount the PDFs, roster, and output directory when starting the container. Roster and attendance files are intentionally excluded from the image:
+Mount the PDFs, text-roster override, and project output directory when
+starting the container. Roster and attendance files are intentionally excluded
+from the image:
 
 ```sh
 docker run --rm \
   --mount type=bind,source=/path/to/pdfs,target=/data/input,readonly \
   --mount type=bind,source=/path/to/roster.txt,target=/data/roster.txt,readonly \
-  --mount type=bind,source=/path/to/output,target=/data/output \
+  --mount type=bind,source=/path/to/excel_output,target=/app/excel_output \
   attendance-ocr:local \
   --input-dir /data/input \
-  --output /data/output/attendance.xlsx \
   --roster /data/roster.txt \
   --source-path-root /path/to/pdfs
 ```

@@ -167,7 +167,7 @@ PDF File
 - **Environment Variables:**
   - `DPI` (default 300) — render resolution for PDF
   - `S3_BUCKET` (default None) — for future cloud integration
-  - `OUTPUT_DIR` (default "./output") — where to save results
+  - Excel workbooks are written to the repository-root `excel_output/` directory.
 
 #### **`exceptions.py`**
 - **Purpose:** Define custom exceptions for pipeline errors
@@ -464,7 +464,7 @@ Managed in `ocr_pipeline/config.py`:
 - **`S3_BUCKET`** (default None) — AWS S3 bucket for future cloud storage
   - When None: local filesystem mode
   - When set: upload/download from S3 (not yet implemented)
-- **`OUTPUT_DIR`** (default "./output") — directory for Excel exports
+- Excel exports are written to the repository-root `excel_output/` directory.
 
 ### Roster Configuration
 

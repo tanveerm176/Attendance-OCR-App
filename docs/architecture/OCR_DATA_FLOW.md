@@ -30,9 +30,11 @@ review stages.
    the flags for the exported workbook.
 7. The sheets are collected in an `AttendanceBatch`. `export_attendance`
    flattens records into DataFrame columns, groups them by sheet date, and
-   writes formatted Excel worksheets. It includes source PDF hyperlinks when
-   display paths are provided. It rejects empty batches and missing dates;
-   review crops are never written to Excel.
+   writes formatted Excel worksheets to the shared repository-root
+   `excel_output/` directory using a group/date/time filename.
+   It includes source PDF hyperlinks when display paths are provided. It
+   rejects empty batches and missing dates; review crops are never written to
+   Excel.
 
 ## Memory and date notes
 

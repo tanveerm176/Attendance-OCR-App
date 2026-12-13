@@ -29,6 +29,9 @@ selecting the appropriate group.
 - Infer the group from the selected input folder name in both the CLI and
   desktop workflow. Keep the existing explicit text-roster CLI override
   available.
+- Write desktop and batch Excel workbooks to one repository-root output
+  directory at `excel_output/`, using timestamped filenames.
+  The batch CLI does not accept a separate output-path override.
 - The OCR and manual-review roster contains only internal sign-in-sheet names;
   DYCD fields stay out of those UI and export paths.
 

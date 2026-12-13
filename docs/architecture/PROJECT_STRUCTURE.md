@@ -17,6 +17,7 @@ physical attendance sheets; the other audit stages remain separate.
 | `src/attendance_ocr_app/core/reconciliation/` | OCR name matching |
 | `src/attendance_ocr_app/models/` | Attendance data models |
 | `src/attendance_ocr_app/io/` | Roster input and Excel output |
+| `excel_output/` | Shared destination for generated Excel workbooks |
 | `src/attendance_ocr_app/ui/gui/` | Manual review interface |
 | `tests/unit/` | Focused tests for individual OCR components |
 | `tests/integration/` | Pipeline, batch, export, and package integration tests |
@@ -31,5 +32,6 @@ Install the project with `python -m pip install -e ".[dev]"` before running
 The local database at `data/student_roster.sqlite` is initialized from the
 crosswalk workbook using `scripts/init_student_db.py` and
 `scripts/import_student_crosswalk.py`. The selected attendance folder name
-identifies which roster group the OCR workflow loads. Placeholder GUI, web,
-and reporting modules are under the application package.
+identifies which roster group the OCR workflow loads. Desktop and batch runs
+write timestamped workbooks to the repository-root `excel_output/` directory.
+Placeholder GUI, web, and reporting modules are under the application package.

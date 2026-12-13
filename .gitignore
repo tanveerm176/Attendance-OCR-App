@@ -1,6 +1,7 @@
 __pycache__
 attendance_ocr_app.egg-info
 /output/
+/excel_output/
 .env
 requirements.txt
 tests/fixtures/sample_data/*.csv

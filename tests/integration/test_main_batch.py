@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -6,6 +6,7 @@ import pytest
 
 from main import build_excel_output, process_pdf_folder
 from attendance_ocr_app.models.attendance import AttendanceBatch, AttendanceRecord, DailyAttendance
+from attendance_ocr_app.io.output import paths as output_paths
 
 
 class FakePipeline:
@@ -84,11 +85,18 @@ def test_process_pdf_folder_reviews_each_sheet_in_place_before_next_pdf(tmp_path
         assert sheet.records[0].review_crop is None
 
 
-def test_build_excel_output_uses_folder_and_current_date(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+def test_build_excel_output_uses_project_output_and_unique_timestamp(tmp_path, monkeypatch):
     folder_path = tmp_path / "Attendance Batch"
+    output_dir = tmp_path / "excel_output"
+    run_time = datetime(2026, 10, 2, 14, 30, 45, 123456)
+    monkeypatch.setattr(output_paths, "OUTPUT_DIR", output_dir)
 
-    output_path = build_excel_output(folder_path, date(2026, 10, 2))
+    output_path = build_excel_output(folder_path, run_time)
+    next_output_path = build_excel_output(
+        folder_path,
+        run_time.replace(microsecond=run_time.microsecond + 1),
+    )
 
-    assert output_path == Path("output/Attendance Batch_10-02-2026.xlsx")
+    assert output_path == output_dir / "Attendance Batch_10-02-2026_14-30-45-123456.xlsx"
+    assert next_output_path != output_path
     assert output_path.parent.is_dir()

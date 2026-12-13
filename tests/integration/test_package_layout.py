@@ -18,6 +18,13 @@ def test_default_roster_database_stays_at_project_root():
     assert ROSTER_DB_PATH == Path(__file__).resolve().parents[2] / "data" / "student_roster.sqlite"
 
 
+def test_excel_output_stays_in_project_root():
+    from attendance_ocr_app.io.output.paths import OUTPUT_DIR
+
+    project_root = Path(__file__).resolve().parents[2]
+    assert OUTPUT_DIR == project_root / "excel_output"
+
+
 def test_updater_compatibility_and_version_file():
     import updater
     from scripts import update_check

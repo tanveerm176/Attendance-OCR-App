@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dotenv import load_dotenv
 
 from attendance_ocr_app.io.output.excel import export_attendance
+from attendance_ocr_app.io.output.paths import build_excel_output
 from attendance_ocr_app.io.input.roster import build_roster
 from attendance_ocr_app.core.config import PipelineConfig
 
@@ -110,7 +111,6 @@ def process_pdf_folder(
 
 def run_batch(
     input_dir: Path,
-    output_path: Path,
     *,
     roster_path: Path | None = None,
     source_path_root: str | None = None,
@@ -121,13 +121,12 @@ def run_batch(
         input_dir: Group folder containing the PDF attendance sheets. When
             using the database roster, the folder name must match a roster
             group, such as ``SONYC1`` or ``SONYC2``.
-        output_path: Destination path for the generated workbook.
         roster_path: Optional text file to use instead of the database roster.
         source_path_root: Optional path prefix to record in source links,
             useful when the process runs in Docker but users need host paths.
 
     Returns:
-        The output workbook path.
+        The generated workbook path in the package's output directory.
     """
     if roster_path is not None:
         roster = build_roster(roster_path=roster_path)
@@ -141,7 +140,7 @@ def run_batch(
         source_path_root=source_path_root,
     )
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path = build_excel_output(input_dir)
     export_attendance(attendance_batch, output_path)
     record_count = sum(len(sheet.records) for sheet in attendance_batch.attendance_sheets)
     print(f"Done - {record_count} rows written to {output_path}")
@@ -177,12 +176,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
-        "--output",
-        type=Path,
-        required=True,
-        help="Path for the generated Excel workbook",
-    )
-    parser.add_argument(
         "--roster",
         type=Path,
         help=(
@@ -202,7 +195,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     run_batch(
         args.input_dir,
-        args.output,
         roster_path=args.roster,
         source_path_root=args.source_path_root,
     )
