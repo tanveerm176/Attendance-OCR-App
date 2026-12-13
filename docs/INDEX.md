@@ -19,6 +19,7 @@
 - [MVP roadmap](planning/MVP_ROADMAP.md)
 - [Models integration plan](planning/MODELS_INTEGRATION_PLAN.md)
 - [Pre-push release plan](planning/PRE_PUSH_RELEASE_PLAN.md)
+- [SQLite student roster implementation plan](planning/SQLITE_STUDENT_ROSTER_PLAN.md)
 
 Some overview, design, and planning documents describe earlier versions of
 the application. Consult the project structure and OCR data flow for the
