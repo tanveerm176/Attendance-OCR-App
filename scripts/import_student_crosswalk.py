@@ -1,4 +1,4 @@
-"""Load the DYCD-to-internal-name crosswalk from Excel into the local SQLite DB.
+"""Import the Excel crosswalk into SQLite and synchronize PostgreSQL when set.
 
 The workbook is expected at ``data/DYCD_OCR_Crosswalk.xlsx`` with a worksheet
 named ``Student DB``. Each populated row must provide a DYCD ID, DYCD name,
@@ -11,10 +11,15 @@ validation errors identify only the worksheet row and field that need attention.
 """
 
 from pathlib import Path
-import sqlite3
 import uuid
 
 from openpyxl import load_workbook
+
+from attendance_ocr_app.database import (
+    database_connection,
+    is_postgresql_configured,
+    sql_placeholder,
+)
 
 
 # Resolve paths from this script so it works regardless of the terminal's
@@ -60,24 +65,147 @@ def required_text(value: object, row_number: int, column: str) -> str:
     return text
 
 
+def _import_records_to_sqlite(
+    records: list[tuple[int, str, str, str, str]],
+) -> None:
+    """Apply validated workbook rows to SQLite without changing existing UUIDs."""
+    with database_connection(backend="sqlite", sqlite_path=DB_PATH) as connection:
+        roster_ids = dict(
+            connection.execute(
+                "SELECT roster_name, roster_id FROM rosters"
+            ).fetchall()
+        )
+        if not roster_ids:
+            raise RuntimeError("No rosters found; initialize the database first.")
+
+        for row_number, _, _, _, group_name in records:
+            if group_name not in roster_ids:
+                raise ValueError(f"Unknown Group at worksheet row {row_number}.")
+
+        connection.cursor().executemany(
+            """
+            INSERT INTO students (
+                student_uuid,
+                dycd_id,
+                dycd_name,
+                internal_roster_name,
+                roster_id
+            )
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (roster_id, internal_roster_name) DO UPDATE SET
+                dycd_id = excluded.dycd_id,
+                dycd_name = excluded.dycd_name
+            """,
+            [
+                (
+                    str(uuid.uuid4()),
+                    dycd_id,
+                    dycd_name,
+                    internal_name,
+                    roster_ids[group_name],
+                )
+                for _, dycd_id, dycd_name, internal_name, group_name in records
+            ],
+        )
+
+
+def _sync_sqlite_to_postgresql() -> int:
+    """Upsert all SQLite students into PostgreSQL with their canonical UUIDs."""
+    with database_connection(backend="sqlite", sqlite_path=DB_PATH) as connection:
+        students = connection.execute(
+            """
+            SELECT
+                students.student_uuid,
+                students.dycd_id,
+                students.dycd_name,
+                students.internal_roster_name,
+                rosters.roster_name
+            FROM students
+            JOIN rosters USING (roster_id)
+            """
+        ).fetchall()
+
+    if not students:
+        return 0
+
+    with database_connection(backend="postgresql") as connection:
+        roster_ids = dict(
+            connection.execute(
+                "SELECT roster_name, roster_id FROM rosters"
+            ).fetchall()
+        )
+        if not roster_ids:
+            raise RuntimeError(
+                "No PostgreSQL rosters found; initialize the database first."
+            )
+
+        missing_groups = sorted(
+            {student[4] for student in students} - roster_ids.keys()
+        )
+        if missing_groups:
+            raise RuntimeError(
+                "PostgreSQL is missing roster groups: "
+                + ", ".join(missing_groups)
+            )
+
+        placeholder = sql_placeholder(connection)
+        connection.cursor().executemany(
+            f"""
+            INSERT INTO students (
+                student_uuid,
+                dycd_id,
+                dycd_name,
+                internal_roster_name,
+                roster_id
+            )
+            VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder})
+            ON CONFLICT (roster_id, internal_roster_name) DO UPDATE SET
+                student_uuid = excluded.student_uuid,
+                dycd_id = excluded.dycd_id,
+                dycd_name = excluded.dycd_name
+            """,
+            [
+                (
+                    uuid.UUID(student_uuid),
+                    dycd_id,
+                    dycd_name,
+                    internal_name,
+                    roster_ids[group_name],
+                )
+                for (
+                    student_uuid,
+                    dycd_id,
+                    dycd_name,
+                    internal_name,
+                    group_name,
+                ) in students
+            ],
+        )
+
+    return len(students)
+
+
 def import_crosswalk() -> None:
-    """Validate and import all workbook records in a single database transaction.
+    """Validate the workbook, update SQLite, and synchronize PostgreSQL if configured.
 
     The workbook is checked before student rows are written. Each group name
     must already exist in the ``rosters`` table, and duplicate group/name keys
-    in the workbook are rejected. The database's unique constraint then makes
-    repeated imports idempotent: matching records have their DYCD ID and name
-    updated while their existing UUID remains unchanged.
+    in the workbook are rejected. SQLite is the UUID authority: its import
+    generates UUIDs only for new students, then PostgreSQL is synchronized from
+    the committed SQLite rows. If PostgreSQL sync fails, rerunning this
+    operation safely retries without changing those UUIDs.
 
     Raises:
         FileNotFoundError: If the database or crosswalk workbook is missing.
         ValueError: If the worksheet, headers, or row values are invalid.
-        RuntimeError: If the database has not been seeded with roster groups.
-        sqlite3.Error: If SQLite cannot read or update the database.
+        RuntimeError: If either database has not been seeded with roster groups.
+        Database driver errors: If the configured database cannot be read or updated.
     """
-    # The initializer creates both tables and seeds the supported groups.
+    # SQLite remains the source of UUIDs even when PostgreSQL is selected.
     if not DB_PATH.is_file():
-        raise FileNotFoundError("Initialize the database before importing the workbook.")
+        raise FileNotFoundError(
+            "Initialize the SQLite database before importing the workbook."
+        )
     if not WORKBOOK_PATH.is_file():
         raise FileNotFoundError(f"Workbook not found: {WORKBOOK_PATH}")
 
@@ -151,7 +279,7 @@ def import_crosswalk() -> None:
             internal_name = record[2]
             group_name = record[3]
             # Case-fold the pair to detect duplicates that differ only by
-            # letter casing before SQLite's case-sensitive unique check.
+            # letter casing before the database's case-sensitive unique check.
             key = (group_name.casefold(), internal_name.casefold())
 
             if key in seen_keys:
@@ -169,56 +297,10 @@ def import_crosswalk() -> None:
     if not records:
         raise ValueError("No student rows were found in the worksheet.")
 
-    with sqlite3.connect(DB_PATH) as connection:
-        # SQLite foreign-key enforcement is configured for each new connection.
-        connection.execute("PRAGMA foreign_keys = ON")
-        # Translate workbook group labels into database roster IDs for the
-        # students' foreign-key column.
-        roster_ids = dict(
-            connection.execute(
-                "SELECT roster_name, roster_id FROM rosters"
-            ).fetchall()
-        )
-        if not roster_ids:
-            raise RuntimeError("No rosters found; initialize the database first.")
-
-        # Validate all group references before attempting any writes. If a
-        # later database operation fails, the connection context rolls back
-        # the transaction instead of leaving a partially imported workbook.
-        for row_number, _, _, _, group_name in records:
-            if group_name not in roster_ids:
-                raise ValueError(
-                    f"Unknown Group at worksheet row {row_number}."
-                )
-
-        connection.executemany(
-            """
-            INSERT INTO students (
-                student_uuid,
-                dycd_id,
-                dycd_name,
-                internal_roster_name,
-                roster_id
-            )
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT (roster_id, internal_roster_name) DO UPDATE SET
-                dycd_id = excluded.dycd_id,
-                dycd_name = excluded.dycd_name
-            """,
-            # A UUID is supplied for every candidate insert. On conflict, the
-            # UPDATE intentionally does not assign student_uuid, preserving the
-            # UUID already stored for that roster/name pair.
-            [
-                (
-                    str(uuid.uuid4()),
-                    dycd_id,
-                    dycd_name,
-                    internal_name,
-                    roster_ids[group_name],
-                )
-                for _, dycd_id, dycd_name, internal_name, group_name in records
-            ],
-        )
+    _import_records_to_sqlite(records)
+    if is_postgresql_configured():
+        synchronized_count = _sync_sqlite_to_postgresql()
+        print(f"Synchronized {synchronized_count} student records to PostgreSQL.")
 
     # Report the number of source records processed without exposing their
     # names or IDs in terminal output.

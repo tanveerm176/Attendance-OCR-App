@@ -29,9 +29,11 @@ physical attendance sheets; the other audit stages remain separate.
 
 Install the project with `python -m pip install -e ".[dev]"` before running
 `python main.py`, `python -m attendance_ocr_app`, or `attendance-ocr-batch`.
-The local database at `data/student_roster.sqlite` is initialized from the
-crosswalk workbook using `scripts/init_student_db.py` and
-`scripts/import_student_crosswalk.py`. The selected attendance folder name
-identifies which roster group the OCR workflow loads. Desktop and batch runs
-write timestamped workbooks to the repository-root `excel_output/` directory.
+SQLite at `data/student_roster.sqlite` remains the student UUID authority.
+Setting `DATABASE_URL` selects PostgreSQL for roster reads and causes
+`scripts/init_student_db.py` to initialize both backends. The crosswalk importer
+updates SQLite first, then synchronizes its UUIDs and student rows to
+PostgreSQL. The selected attendance folder name identifies which roster group
+the OCR workflow loads. Desktop and batch runs write timestamped workbooks to
+the repository-root `excel_output/` directory.
 Placeholder GUI, web, and reporting modules are under the application package.

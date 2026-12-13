@@ -1,17 +1,23 @@
 """Load the internal student names used by attendance OCR reconciliation.
 
-The normal source is the local SQLite database. The selected attendance
-folder's name identifies the roster group, and only that group's internal
-sign-in-sheet names are returned to the OCR pipeline. DYCD IDs and official
-DYCD names remain in the database and are not exposed through these loaders.
+The normal source is the configured SQLite or PostgreSQL database. The
+selected attendance folder's name identifies the roster group, and only that
+group's internal sign-in-sheet names are returned to the OCR pipeline. DYCD
+IDs and official DYCD names remain in the database and are not exposed through
+these loaders.
 
 An explicit text-file path is also supported for legacy workflows and
 one-off roster overrides.
 """
 
 import re
-import sqlite3
 from pathlib import Path
+
+from attendance_ocr_app.database import (
+    database_connection,
+    is_postgresql_configured,
+    sql_placeholder,
+)
 
 # Resolve the repository root in both a source checkout (where the package is
 # under ``src``) and an editable installation of the package.
@@ -31,10 +37,11 @@ def build_roster(
 ) -> list[str]:
     """Load the roster names used to match OCR output and review uncertain rows.
 
-    The SQLite path is the normal mode: callers supply the roster group, usually
-    taken from the name of the selected attendance folder. The text-file path
-    is a compatibility override for callers that already have a plain roster
-    file. Exactly one source must be selected.
+    Database mode is the normal mode: callers supply the roster group, usually
+    taken from the name of the selected attendance folder. SQLite is the
+    default database; setting ``DATABASE_URL`` selects PostgreSQL. The text-file
+    path is a compatibility override for callers that already have a plain
+    roster file. Exactly one source must be selected.
 
     Only internal sign-in-sheet names are returned. The database query does not
     retrieve DYCD IDs or official DYCD names, keeping those fields out of OCR
@@ -42,8 +49,8 @@ def build_roster(
 
     Args:
         roster_path: Optional path to a legacy/custom text roster. If supplied,
-            the file is loaded instead of querying SQLite.
-        group_name: Name of the roster group to load from SQLite, such as
+            the file is loaded instead of querying the database.
+        group_name: Name of the roster group to load from the database, such as
             ``SONYC1``. Required when ``roster_path`` is not supplied.
 
     Returns:
@@ -54,9 +61,9 @@ def build_roster(
     Raises:
         ValueError: If both sources are supplied, neither source is selected,
             the requested database group does not exist, or it has no students.
-        FileNotFoundError: If the specified text file or configured SQLite
+        FileNotFoundError: If the specified text file or default SQLite
             database does not exist.
-        sqlite3.Error: If SQLite cannot read the configured database.
+        Database driver errors: If the configured database cannot be queried.
     """
     # Reject ambiguous calls instead of silently choosing one source.
     if roster_path is not None and group_name is not None:
@@ -67,7 +74,7 @@ def build_roster(
         return _build_text_roster(roster_path)
 
     # A missing or whitespace-only folder name cannot identify a database
-    # roster, so report it before attempting to open SQLite.
+    # roster, so report it before attempting to open the database.
     if group_name is None or not group_name.strip():
         raise ValueError("A roster group is required when loading from the database.")
 
@@ -103,7 +110,7 @@ def _build_text_roster(roster_path: Path) -> list[str]:
 
 
 def _build_database_roster(group_name: str) -> list[str]:
-    """Return internal sign-in-sheet names for one group from SQLite.
+    """Return internal sign-in-sheet names for one group from the configured database.
 
     The group label is resolved through ``rosters`` and its generated
     ``roster_id`` is used to select students. The query intentionally selects
@@ -118,26 +125,25 @@ def _build_database_roster(group_name: str) -> list[str]:
         ordering in matching and review interfaces.
 
     Raises:
-        FileNotFoundError: If the local database has not been initialized.
+        FileNotFoundError: If the default SQLite database has not been initialized.
         ValueError: If the group is unknown or has no student rows.
-        sqlite3.Error: If the database cannot be queried.
+        Database driver errors: If the configured database cannot be queried.
     """
     # Avoid sqlite3.connect creating an empty database when setup/import has
     # not been run; give the operator the required setup commands instead.
-    if not ROSTER_DB_PATH.is_file():
+    if not is_postgresql_configured() and not ROSTER_DB_PATH.is_file():
         raise FileNotFoundError(
             "Student roster database not found. Run "
             "scripts/init_student_db.py and scripts/import_student_crosswalk.py "
             f"before processing attendance sheets: {ROSTER_DB_PATH}"
         )
 
-    # The connection context closes the local database connection after the
-    # read, including when a query raises an exception.
-    with sqlite3.connect(ROSTER_DB_PATH) as connection:
+    with database_connection(sqlite_path=ROSTER_DB_PATH) as connection:
+        placeholder = sql_placeholder(connection)
         # Bind the folder-derived group label as a query parameter rather than
         # interpolating it into SQL.
         roster_row = connection.execute(
-            "SELECT roster_id FROM rosters WHERE roster_name = ?",
+            f"SELECT roster_id FROM rosters WHERE roster_name = {placeholder}",
             (group_name,),
         ).fetchone()
         if roster_row is None:
@@ -145,12 +151,17 @@ def _build_database_roster(group_name: str) -> list[str]:
 
         # Return only internal names and define deterministic order for the
         # roster presented to fuzzy matching and the manual-review GUI.
+        order_expression = (
+            "internal_roster_name COLLATE NOCASE"
+            if placeholder == "?"
+            else "LOWER(internal_roster_name)"
+        )
         students = connection.execute(
-            """
+            f"""
             SELECT internal_roster_name
             FROM students
-            WHERE roster_id = ?
-            ORDER BY internal_roster_name COLLATE NOCASE
+            WHERE roster_id = {placeholder}
+            ORDER BY {order_expression}
             """,
             (roster_row[0],),
         ).fetchall()

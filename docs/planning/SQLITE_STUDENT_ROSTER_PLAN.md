@@ -1,4 +1,4 @@
-# SQLite Student Roster Implementation Plan
+# Student Roster Database Implementation Plan
 
 ## Problem and approach
 
@@ -6,15 +6,17 @@ The OCR workflow currently loads a text roster, while student reconciliation
 needs to associate the internal sign-in-sheet name with DYCD Connect identity
 fields and a group. Implement a local SQLite database as the student roster
 source and preserve the existing OCR matching and review behavior apart from
-selecting the appropriate group.
+selecting the appropriate group. The implementation now supports both SQLite and PostgreSQL.
 
 ## Decisions and constraints
 
-- Store the database at `data/student_roster.sqlite`. The repository already
-  ignores `data/`, so the database and student records will not be committed.
-- Use Python's built-in `sqlite3` module; use the existing Excel support to
-  import a workbook with one student per row and columns for DYCD ID, DYCD Name,
-  Internal Roster Name, and Group.
+- Use SQLite at `data/student_roster.sqlite` by default. When `DATABASE_URL` is
+  configured, use PostgreSQL instead. The repository already ignores `data/`
+  and `.env`, so local database files and connection credentials are not
+  committed.
+- Use Python's built-in `sqlite3` module for SQLite and psycopg for PostgreSQL;
+  use the existing Excel support to import a workbook with one student per row
+  and columns for DYCD ID, DYCD Name, Internal Roster Name, and Group.
 - Store roster groups in a `rosters` table and reference them from `students`
   using a foreign key. Seed the known groups, SONYC1 and SONYC2, during
   initialization.

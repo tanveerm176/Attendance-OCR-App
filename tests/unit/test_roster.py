@@ -1,9 +1,32 @@
+from contextlib import contextmanager
 import sqlite3
 from pathlib import Path
 
 import pytest
 
 from attendance_ocr_app.io.input import roster
+
+
+class FakeResult:
+    def __init__(self, rows=()):
+        self.rows = rows
+
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
+    def fetchall(self):
+        return self.rows
+
+
+class FakePostgresConnection:
+    def __init__(self):
+        self.queries = []
+
+    def execute(self, query, parameters=()):
+        self.queries.append((query, parameters))
+        if "SELECT roster_id" in query:
+            return FakeResult([(7,)])
+        return FakeResult([("Casey B",), ("Jordan A",)])
 
 
 def create_database(path: Path) -> None:
@@ -91,3 +114,30 @@ def test_build_roster_keeps_explicit_text_file_override(tmp_path):
 def test_build_roster_requires_a_group_when_no_text_file_is_given():
     with pytest.raises(ValueError, match="A roster group is required"):
         roster.build_roster()
+
+
+def test_build_roster_uses_postgresql_parameters_and_case_insensitive_order(
+    monkeypatch,
+):
+    connection = FakePostgresConnection()
+
+    @contextmanager
+    def fake_database_connection(**_kwargs):
+        yield connection
+
+    monkeypatch.setattr(roster, "is_postgresql_configured", lambda: True)
+    monkeypatch.setattr(
+        roster,
+        "database_connection",
+        fake_database_connection,
+    )
+
+    assert roster.build_roster(group_name="SONYC1") == ["Casey B", "Jordan A"]
+
+    roster_query, roster_parameters = connection.queries[0]
+    students_query, student_parameters = connection.queries[1]
+    assert "roster_name = %s" in roster_query
+    assert roster_parameters == ("SONYC1",)
+    assert "roster_id = %s" in students_query
+    assert "ORDER BY LOWER(internal_roster_name)" in students_query
+    assert student_parameters == (7,)

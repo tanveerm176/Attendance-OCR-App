@@ -21,7 +21,8 @@ The app assists with transcription; review the output before using it as an auth
 - Windows
 - Python 3.10 or newer
 - Tesseract OCR installed separately from Python packages
-- A local SQLite roster database at `data/student_roster.sqlite`
+- A local SQLite roster database at `data/student_roster.sqlite` by default;
+  PostgreSQL can be selected with `DATABASE_URL`
 - Scanned attendance sheets in PDF format, separated into group folders such
   as `data/attendance_scans/SONYC1` and `data/attendance_scans/SONYC2`
 
@@ -55,6 +56,25 @@ repository root:
 python scripts/init_student_db.py
 python scripts/import_student_crosswalk.py
 ```
+
+SQLite is used unless `DATABASE_URL` is set. To use local PostgreSQL instead,
+create an empty database (for example, `attendance_roster`) in pgAdmin, copy
+`.env.example` to `.env`, and set a connection URL for that database:
+
+```text
+DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/attendance_roster
+```
+
+Replace `YOUR_PASSWORD` with the password you set during PostgreSQL
+installation. URL-encode special characters in the password. Keep `.env`
+private; it is ignored by Git. With the URL configured, run the same
+initialization and crosswalk import commands above. Initialization prepares
+both SQLite and PostgreSQL. The crosswalk is imported into SQLite first, which
+remains the source of student UUIDs, and then those rows are synchronized to
+PostgreSQL. If PostgreSQL is unavailable during synchronization, fix the
+connection and rerun the import; it safely retries without changing UUIDs.
+Roster reads use PostgreSQL while `DATABASE_URL` is configured. Connection
+errors are reported rather than silently switching backends.
 
 The database, crosswalk workbook, and attendance scans are local data and are
 excluded from Git.
