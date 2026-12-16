@@ -2,7 +2,9 @@
 
 The Attendance OCR App processes scanned attendance-sheet PDFs, extracts student names and sign-in status, compares extracted names with a roster, and exports results to Excel. Rows that need human attention can be reviewed in a Tkinter window that displays the name crop and lets the operator select a roster name.
 
-> Review the [SONYC Audit Application Flowchart](<docs/workflows/SONYC Audit Application Flowchart.pdf>) for the application's high-level workflow. The OCR-specific steps are documented in [OCR Data Flow](<docs/architecture/OCR_DATA_FLOW.md>).
+The application's high-level workflow is shown below. The OCR-specific steps are documented in [OCR Data Flow](<docs/architecture/OCR_DATA_FLOW.md>).
+
+![SONYC Audit Application Flowchart v3](docs/workflows/SONYC_Audit_Flowchart_v3.jpeg)
 
 ## What the app does
 
