@@ -6,6 +6,7 @@
 - [OCR data flow](architecture/OCR_DATA_FLOW.md)
 - [OCR pipeline design](architecture/OCR_Pipeline_Design_Document.md)
 - [MVP overview](architecture/APP_OVERVIEW_MVP.md)
+- [OCR edge cases review](OCR_EDGE_CASES_REVIEW.md)
 
 ## Workflows
 
