@@ -7,6 +7,11 @@ import pytest
 from attendance_ocr_app.io.input import roster
 
 
+@pytest.fixture(autouse=True)
+def _disable_synthetic_roster_override(monkeypatch):
+    monkeypatch.setattr(roster, "SYNTHETIC_ROSTER_PATH", None)
+
+
 class FakeResult:
     def __init__(self, rows=()):
         self.rows = rows
