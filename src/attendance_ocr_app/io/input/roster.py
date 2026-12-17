@@ -33,7 +33,7 @@ ROSTER_DB_PATH = _package_root / "data" / "student_roster.sqlite"
 # Optional text-file override for synthetic/local testing. Uncomment the second
 # line to pull from data/Synthetic_Roster.txt instead of the database.
 SYNTHETIC_ROSTER_PATH: Path | None = None
-SYNTHETIC_ROSTER_PATH = _package_root / "data" / "Synthetic_Roster.txt"
+SYNTHETIC_ROSTER_PATH = _package_root / "data" / "attendance-scans" / "SONYC1-Synthetic" / "Synthetic_Roster.txt"
 
 
 def build_roster(
