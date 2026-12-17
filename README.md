@@ -2,9 +2,9 @@
 
 The Attendance OCR App processes scanned attendance-sheet PDFs, extracts student names and sign-in status, compares extracted names with a roster, and exports results to Excel. Rows that need human attention can be reviewed in a Tkinter window that displays the name crop and lets the operator select a roster name.
 
-The application's high-level workflow is shown below. The OCR-specific steps are documented in [OCR Data Flow](<docs/architecture/OCR_DATA_FLOW.md>).
+The application's high-level workflow is shown below. The OCR-specific steps are documented in [OCR Data Flow](docs/architecture/OCR_DATA_FLOW.md).
 
-![SONYC Audit Application Flowchart v3](docs/workflows/SONYC_Audit_Flowchart_v3.jpeg)
+![SONYC Audit Application Flowchart v3](docs/workflows/SONYC_Audit_Flowchart_v5_postgresql.jpeg)
 
 ## What the app does
 
@@ -42,7 +42,7 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
-Install Tesseract OCR for Windows and make sure `tesseract.exe` is available on `PATH`. If it is not on `PATH`, copy [`.env.example`](<.env.example>) to `.env` and set `TESSERACT_CMD` to the full path to `tesseract.exe`, for example:
+Install Tesseract OCR for Windows and make sure `tesseract.exe` is available on `PATH`. If it is not on `PATH`, copy [`.env.example`](.env.example) to `.env` and set `TESSERACT_CMD` to the full path to `tesseract.exe`, for example:
 
 ```text
 TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
@@ -163,32 +163,32 @@ output/Attendance Batch_10-20-2026.xlsx
 
 The workbook has one worksheet per detected attendance date, named `MM-DD-YYYY`. The exported columns are:
 
-| Column | Meaning |
-| --- | --- |
-| Date | Attendance-sheet date |
-| OCR Raw | Name text returned by OCR, or a handwritten-name marker |
-| Attendance Status | `Present`, `Absent`, or `EMPTY CELL` |
-| OCR Cleaned | OCR name after punctuation/digit cleanup |
-| Matched Name | Best roster match or operator-confirmed selection |
-| Matched Score | Fuzzy-match score |
-| Flag | Match/review status |
+| Column            | Meaning                                                 |
+| ----------------- | ------------------------------------------------------- |
+| Date              | Attendance-sheet date                                   |
+| OCR Raw           | Name text returned by OCR, or a handwritten-name marker |
+| Attendance Status | `Present`, `Absent`, or `EMPTY CELL`              |
+| OCR Cleaned       | OCR name after punctuation/digit cleanup                |
+| Matched Name      | Best roster match or operator-confirmed selection       |
+| Matched Score     | Fuzzy-match score                                       |
+| Flag              | Match/review status                                     |
 
 Image crops are temporary in-memory data used by the review interface. They are removed before results are combined and exported.
 
 ## Configuration
 
-| Setting | Default | Description |
-| --- | --- | --- |
-| `DPI` | `300` | PDF render resolution, read from the environment |
-| `TESSERACT_CMD` | unset | Optional full path to the Tesseract executable |
-| `fuzzy_match_threshold` | `80` | Scores below this are marked `Low Match - Needs Review` |
-| `low_match_floor` | `30` | Scores below this are treated as no match |
+| Setting                   | Default | Description                                               |
+| ------------------------- | ------- | --------------------------------------------------------- |
+| `DPI`                   | `300` | PDF render resolution, read from the environment          |
+| `TESSERACT_CMD`         | unset   | Optional full path to the Tesseract executable            |
+| `fuzzy_match_threshold` | `80`  | Scores below this are marked `Low Match - Needs Review` |
+| `low_match_floor`       | `30`  | Scores below this are treated as no match                 |
 
-The matching thresholds are defined on [`PipelineConfig`](<src/attendance_ocr_app/core/config.py>).
+The matching thresholds are defined on [`PipelineConfig`](src/attendance_ocr_app/core/config.py).
 
 ## OCR data flow
 
-The extraction and per-record handoff are described in [OCR Data Flow](<docs/architecture/OCR_DATA_FLOW.md>). This covers PDF rendering, page/table processing, name OCR, attendance classification, roster reconciliation, crop-based manual review, and export handoff.
+The extraction and per-record handoff are described in [OCR Data Flow](docs/architecture/OCR_DATA_FLOW.md). This covers PDF rendering, page/table processing, name OCR, attendance classification, roster reconciliation, crop-based manual review, and export handoff.
 
 ## Tests
 
@@ -207,13 +207,13 @@ Some older tests rely on sample image/PDF assets and fixtures; check the test ou
 
 ## Project layout
 
-| Path | Purpose |
-| --- | --- |
-| `main.py` | Compatibility launcher for the desktop application |
-| `src/attendance_ocr_app/` | Desktop and batch entry points, OCR pipeline, data models, I/O, and review UI |
-| `data/` | Local SQLite roster database, crosswalk workbook, and attendance scans |
-| `docs/` | [Documentation index](<docs/INDEX.md>), workflows, architecture, and planning notes (Historical) |
-| `tests/` | Automated tests |
+| Path                        | Purpose                                                                                       |
+| --------------------------- | --------------------------------------------------------------------------------------------- |
+| `main.py`                 | Compatibility launcher for the desktop application                                            |
+| `src/attendance_ocr_app/` | Desktop and batch entry points, OCR pipeline, data models, I/O, and review UI                 |
+| `data/`                   | Local SQLite roster database, crosswalk workbook, and attendance scans                        |
+| `docs/`                   | [Documentation index](docs/INDEX.md), workflows, architecture, and planning notes (Historical) |
+| `tests/`                  | Automated tests                                                                               |
 
 The former `ocr_pipeline` and `io_utils` import paths and
 `python -m ocr_pipeline.batch_cli` are no longer supported. Use `attendance_ocr_app` imports and the
