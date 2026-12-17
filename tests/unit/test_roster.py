@@ -141,3 +141,15 @@ def test_build_roster_uses_postgresql_parameters_and_case_insensitive_order(
     assert "roster_id = %s" in students_query
     assert "ORDER BY LOWER(internal_roster_name)" in students_query
     assert student_parameters == (7,)
+
+
+def test_build_roster_uses_synthetic_roster_path_override(tmp_path, monkeypatch):
+    synthetic_roster = tmp_path / "Synthetic_Roster.txt"
+    synthetic_roster.write_text("Adams, Victoria\nBailey, Samantha\n", encoding="utf-8")
+    monkeypatch.setattr(roster, "SYNTHETIC_ROSTER_PATH", synthetic_roster)
+
+    assert roster.build_roster(group_name="SONYC1") == [
+        "Adams Victoria",
+        "Bailey Samantha",
+    ]
+

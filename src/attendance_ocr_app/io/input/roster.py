@@ -29,6 +29,12 @@ if _package_root.name == "src":
 # the source package or committed to the repository.
 ROSTER_DB_PATH = _package_root / "data" / "student_roster.sqlite"
 
+"SECTION FOR USING SYNTHETIC ROSTER TXT FILE"
+# Optional text-file override for synthetic/local testing. Uncomment the second
+# line to pull from data/Synthetic_Roster.txt instead of the database.
+SYNTHETIC_ROSTER_PATH: Path | None = None
+SYNTHETIC_ROSTER_PATH = _package_root / "data" / "Synthetic_Roster.txt"
+
 
 def build_roster(
     roster_path: Path | None = None,
@@ -65,6 +71,9 @@ def build_roster(
             database does not exist.
         Database driver errors: If the configured database cannot be queried.
     """
+    if SYNTHETIC_ROSTER_PATH is not None:
+        return _build_text_roster(SYNTHETIC_ROSTER_PATH)
+
     # Reject ambiguous calls instead of silently choosing one source.
     if roster_path is not None and group_name is not None:
         raise ValueError("Provide either a text roster path or a group name, not both.")
