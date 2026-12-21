@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from openpyxl import load_workbook
 
-from attendance_ocr_app.input_output.exporters.excel import export_attendance
+from attendance_ocr_app.input_output.exporters.excel_exporter import export_attendance
 from attendance_ocr_app.data_models.attendance_schema import AttendanceBatch, AttendanceRecord, DailyAttendance
 
 

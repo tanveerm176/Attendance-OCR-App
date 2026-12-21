@@ -8,8 +8,8 @@ from collections.abc import Sequence
 
 from dotenv import load_dotenv
 
-from attendance_ocr_app.input_output.exporters.excel import export_attendance
-from attendance_ocr_app.input_output.exporters.paths import build_excel_output
+from attendance_ocr_app.input_output.exporters.excel_exporter import export_attendance
+from attendance_ocr_app.input_output.exporters.output_paths import build_excel_output
 from attendance_ocr_app.input_output.loaders.roster_loader import build_roster
 from attendance_ocr_app.ocr_core.config import PipelineConfig
 
