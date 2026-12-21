@@ -47,7 +47,7 @@ class OCRPipeline:
         cfg = self.config
         daily_attendance = DailyAttendance(source_pdf=pdf_path)
 
-        # --- Stage 0: PDF Ingestion -> list[RGB Images] ---
+        # --- Stage 0: PDF Ingestion -> Iterator[RGB Images] ---
         image_list = render.pdf_to_image(pdf_path)
 
         # ocr_names = []
