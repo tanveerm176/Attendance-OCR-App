@@ -27,7 +27,7 @@ def test_pipeline_populates_model_records_and_isolates_dates_and_crops(monkeypat
     )
     dates = iter([datetime(2026, 10, 21), None])
     monkeypatch.setattr(
-        pipeline_module.detect_date, "detect_sheet_date", lambda *_args: next(dates)
+        pipeline_module.date_detection, "detect_sheet_date", lambda *_args: next(dates)
     )
     monkeypatch.setattr(pipeline_module.ocr, "remove_red_strikethrough", lambda crop: crop)
     names = iter(["Student A", "", "Student A", ""])

@@ -11,8 +11,7 @@ physical attendance sheets; the other audit stages remain separate.
 | `src/attendance_ocr_app/batch.py` | Headless batch entry point |
 | `src/attendance_ocr_app/core/` | OCR pipeline, configuration, constants, and exceptions |
 | `src/attendance_ocr_app/core/pdf_ingestion/` | PDF rendering, orientation correction, and deskewing |
-| `src/attendance_ocr_app/core/processing/` | Cropping and date detection |
-| `src/attendance_ocr_app/core/detection/` | Table and row detection |
+| `src/attendance_ocr_app/core/segmentation/` | Table and row detection, cropping, and date detection |
 | `src/attendance_ocr_app/core/ocr/` | Text extraction and attendance classification |
 | `src/attendance_ocr_app/core/reconciliation/` | OCR name matching |
 | `src/attendance_ocr_app/models/` | Attendance data models |

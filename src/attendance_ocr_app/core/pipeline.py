@@ -3,8 +3,7 @@ import pandas as pd
 
 from pathlib import Path
 from attendance_ocr_app.core.pdf_ingestion import render, rotate, deskew
-from attendance_ocr_app.core.detection import table_detection
-from attendance_ocr_app.core.processing import img_cropping, detect_date
+from attendance_ocr_app.core.segmentation import table_detection, cropping, date_detection
 from attendance_ocr_app.core.ocr import ocr, classification
 from attendance_ocr_app.core.reconciliation import reconciliation
 
@@ -87,7 +86,7 @@ class OCRPipeline:
             table_x_start = vertical_lines[cfg.img_crop_start]
             table_x_end = vertical_lines[cfg.img_crop_end]
 
-            table_img_rgb = img_cropping.vertical_img_crop(img_rgb, table_x_start, table_x_end)
+            table_img_rgb = cropping.vertical_img_crop(img_rgb, table_x_start, table_x_end)
             table_img_gray = cv2.cvtColor(table_img_rgb, cv2.COLOR_RGB2GRAY)
 
             # --- Stage 4: Horizontal Line Detection ---
@@ -107,12 +106,12 @@ class OCRPipeline:
                 horizontal_lines = horizontal_lines[1:]
                 print(f'After Change Horizontal Lines: {horizontal_lines}')
 
-            page_header = img_cropping.horizontal_img_crop(table_img_gray, 0, horizontal_lines[0])
+            page_header = cropping.horizontal_img_crop(table_img_gray, 0, horizontal_lines[0])
             print(f'Page Header Height: {page_header.shape[0]}')
 
             # cv2.imwrite("page_header.png", page_header)
             if page_header.shape[0] >= 400:
-                daily_attendance.sheet_date = detect_date.detect_sheet_date(table_img_gray, horizontal_lines, vertical_lines)
+                daily_attendance.sheet_date = date_detection.detect_sheet_date(table_img_gray, horizontal_lines, vertical_lines)
                 print(f'{daily_attendance.sheet_date}')
                 print(f'On Main Page, Header Skipped by {cfg.skip_header_start_row} lines')
                 horizontal_lines = horizontal_lines[cfg.skip_header_start_row:]   
@@ -157,17 +156,17 @@ class OCRPipeline:
             for row_top_line, row_bottom_line in student_rows:
                 
 
-                table_row_rgb = img_cropping.horizontal_img_crop(table_img_rgb, row_top_line, row_bottom_line)
+                table_row_rgb = cropping.horizontal_img_crop(table_img_rgb, row_top_line, row_bottom_line)
                 
                 # Name sub-crop -> grayscale (tesseract_ocr requires Grayscale Img input)
-                name_crop_rgb = img_cropping.vertical_img_crop(table_row_rgb, name_x_start+1, name_x_end-10)
+                name_crop_rgb = cropping.vertical_img_crop(table_row_rgb, name_x_start+1, name_x_end-10)
                 name_crop_rgb = ocr.remove_red_strikethrough(name_crop_rgb)
                 name_crop_gray = cv2.cvtColor(name_crop_rgb, cv2.COLOR_RGB2GRAY)
                 # review_crops.append(name_crop_gray.copy())
                 ocr_name = ocr.tesseract_ocr(name_crop_gray)
 
                 # Attendance sub-crop -> stays RGB for color classification
-                attendance_crop_rgb = img_cropping.vertical_img_crop(table_row_rgb, attendance_x_start, attendance_x_end)
+                attendance_crop_rgb = cropping.vertical_img_crop(table_row_rgb, attendance_x_start, attendance_x_end)
                 attendance_status = classification.classify_attendance(attendance_crop_rgb)
 
                 # Pass each OCR Name for Fuzzy-Matching and Flagging 
@@ -199,7 +198,7 @@ class OCRPipeline:
 
             # ---- Detect Handwritten Names at Bottom of Sheet if any ----
             written_start, written_end = handwritten_bounds
-            written_section = img_cropping.horizontal_img_crop(
+            written_section = cropping.horizontal_img_crop(
                 table_img_rgb, written_start, written_end
             )
             # cv2.imwrite("./output/debug_images/debug_written_section.png", written_section)
@@ -207,7 +206,7 @@ class OCRPipeline:
             # Initialize written review crop to None to prevent it being unbound
             written_review_crop = None
             if written_section.size:
-                written_names = img_cropping.vertical_img_crop(
+                written_names = cropping.vertical_img_crop(
                     written_section, name_x_start, name_x_end
                 )
                 written_review_crop = written_names.copy()
