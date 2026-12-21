@@ -29,6 +29,7 @@ Attendance-OCR-App digitizes scanned PDF student sign-in sheets into structured 
 - `init_student_db.py` — Initializes `rosters`, `students` (with `is_active`), and `sync_metadata` in SQLite and (when `DATABASE_URL` is set) PostgreSQL.
 - `import_student_crosswalk.py` — Validates Excel crosswalks, preserves canonical `student_uuid`s in SQLite, marks removed students `is_active = 0`, syncs to PostgreSQL, and supports SHA-256 hash skipping via `sync_crosswalk_if_changed()`.
 - `demo_manual_review.py` & `demo_progress_window.py` — Instant UI demo scripts using synthetic crops and mock OCR.
+- `demo_pipeline_stages.py` — Interactive **Back / Next** Tkinter stage viewer walking through all 12 stages (PDF RGB, grayscale, skew Hough lines, deskew, vertical/horizontal line detection, table crop, first name crop, OCR/match card, attendance cell crop, classification card, and simulated formatted Excel row; supports `--pdf`, `--page`, `--save-dir`, `--no-show`).
 
 ## Roadmap
 See `docs/UPDATES.md` for completed and remaining planned improvements (such as RapidOCR migration, moving processed PDFs, and dynamic roster selection UI).
