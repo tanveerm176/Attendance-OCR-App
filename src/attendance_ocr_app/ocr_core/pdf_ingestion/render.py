@@ -1,6 +1,6 @@
 import fitz
 import numpy as np
-from attendance_ocr_app.core.config import DPI
+from attendance_ocr_app.ocr_core.config import DPI
 from pathlib import Path
 
 def pdf_to_image(pdf_path: Path) -> list[np.ndarray]:

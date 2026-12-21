@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from attendance_ocr_app.ui.gui import manual_review
-from attendance_ocr_app.core.constants import RESOLVED_MANUALLY_FLAG, REVIEW_FLAGS
+from attendance_ocr_app.ocr_core.constants import RESOLVED_MANUALLY_FLAG, REVIEW_FLAGS
 from attendance_ocr_app.ui.gui.manual_review import (
     _encode_preview,
     review_flagged_records,

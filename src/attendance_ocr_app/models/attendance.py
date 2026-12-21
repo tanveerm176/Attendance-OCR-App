@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Literal
 
 import numpy as np
-from attendance_ocr_app.core.constants import REVIEW_FLAGS
+from attendance_ocr_app.ocr_core.constants import REVIEW_FLAGS
 
 @dataclass
 class AttendanceRecord:

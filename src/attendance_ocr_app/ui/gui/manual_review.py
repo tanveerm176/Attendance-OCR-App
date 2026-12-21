@@ -12,7 +12,7 @@ import tkinter as tk
 from tkinter import ttk
 from attendance_ocr_app.models.attendance import DailyAttendance, AttendanceRecord
 
-from attendance_ocr_app.core.constants import RESOLVED_MANUALLY_FLAG
+from attendance_ocr_app.ocr_core.constants import RESOLVED_MANUALLY_FLAG
 
 # Signature of a pluggable review UI, used instead of the Tk window (e.g. in tests).
 # Arguments: name crop, flag, OCR text, match score, roster, suggested name.

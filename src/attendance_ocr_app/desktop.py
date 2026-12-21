@@ -12,8 +12,8 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog
 
-from attendance_ocr_app.core.config import PipelineConfig
-from attendance_ocr_app.core.pipeline import OCRPipeline
+from attendance_ocr_app.ocr_core.config import PipelineConfig
+from attendance_ocr_app.ocr_core.pipeline import OCRPipeline
 from attendance_ocr_app.input_output.input.roster import build_roster
 from attendance_ocr_app.input_output.output.excel import export_attendance
 from attendance_ocr_app.input_output.output.paths import build_excel_output

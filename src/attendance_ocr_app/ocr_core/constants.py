@@ -1,4 +1,4 @@
-from attendance_ocr_app.core.exceptions import NoMatchFoundError, OCRExtractionError
+from attendance_ocr_app.ocr_core.exceptions import NoMatchFoundError, OCRExtractionError
 
 STRONG_MATCH_LABEL = "Strong Match"
 LOW_MATCH_LABEL = "Low Match - Needs Review"

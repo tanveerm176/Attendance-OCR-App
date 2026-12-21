@@ -2,18 +2,18 @@ import cv2
 import pandas as pd
 
 from pathlib import Path
-from attendance_ocr_app.core.pdf_ingestion import render, rotate, deskew
-from attendance_ocr_app.core.segmentation import table_detection, cropping, date_detection
-from attendance_ocr_app.core.ocr import text_extraction, attendance_classification
-from attendance_ocr_app.core.reconciliation import name_matching
+from attendance_ocr_app.ocr_core.pdf_ingestion import render, rotate, deskew
+from attendance_ocr_app.ocr_core.segmentation import table_detection, cropping, date_detection
+from attendance_ocr_app.ocr_core.ocr import text_extraction, attendance_classification
+from attendance_ocr_app.ocr_core.reconciliation import name_matching
 
-from attendance_ocr_app.core.config import PipelineConfig
-from attendance_ocr_app.core.constants import WRITTEN_NAME_MARKER, NEED_MANUAL_ENTRY_FLAG
-from attendance_ocr_app.core.exceptions import TableDetectionError
+from attendance_ocr_app.ocr_core.config import PipelineConfig
+from attendance_ocr_app.ocr_core.constants import WRITTEN_NAME_MARKER, NEED_MANUAL_ENTRY_FLAG
+from attendance_ocr_app.ocr_core.exceptions import TableDetectionError
 import matplotlib.pyplot as plt
 import matplotlib.image as mpimg
 from attendance_ocr_app.models.attendance import DailyAttendance, AttendanceRecord
-from attendance_ocr_app.core.constants import REVIEW_FLAGS
+from attendance_ocr_app.ocr_core.constants import REVIEW_FLAGS
 
 
 class OCRPipeline:

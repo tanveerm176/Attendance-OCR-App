@@ -184,7 +184,7 @@ Image crops are temporary in-memory data used by the review interface. They are 
 | `fuzzy_match_threshold` | `80`  | Scores below this are marked `Low Match - Needs Review` |
 | `low_match_floor`       | `30`  | Scores below this are treated as no match                 |
 
-The matching thresholds are defined on [`PipelineConfig`](src/attendance_ocr_app/core/config.py).
+The matching thresholds are defined on [`PipelineConfig`](src/attendance_ocr_app/ocr_core/config.py).
 
 ## OCR data flow
 

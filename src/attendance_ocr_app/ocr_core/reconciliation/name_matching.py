@@ -2,14 +2,14 @@ import re
 import pandas as pd
 from rapidfuzz import process, fuzz, utils
 
-from attendance_ocr_app.core.constants import (
+from attendance_ocr_app.ocr_core.constants import (
     EMPTY_ROW_LABEL,
     LOW_MATCH_LABEL,
     NEED_MANUAL_ENTRY_FLAG,
     STRONG_MATCH_LABEL,
     WRITTEN_NAME_MARKER,
 )
-from attendance_ocr_app.core.exceptions import OCRExtractionError, NoMatchFoundError
+from attendance_ocr_app.ocr_core.exceptions import OCRExtractionError, NoMatchFoundError
 
 def clean_ocr_name(name: str) -> str:
     """Remove OCR noise and normalize whitespace in a detected name."""

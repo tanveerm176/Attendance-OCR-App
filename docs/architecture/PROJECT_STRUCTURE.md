@@ -9,11 +9,11 @@ physical attendance sheets; the other audit stages remain separate.
 | `src/attendance_ocr_app/desktop.py` | Folder selection, review, and desktop export |
 | `src/attendance_ocr_app/__main__.py` | Package entry point for the desktop application |
 | `src/attendance_ocr_app/batch.py` | Headless batch entry point |
-| `src/attendance_ocr_app/core/` | OCR pipeline, configuration, constants, and exceptions |
-| `src/attendance_ocr_app/core/pdf_ingestion/` | PDF rendering, orientation correction, and deskewing |
-| `src/attendance_ocr_app/core/segmentation/` | Table and row detection, cropping, and date detection |
-| `src/attendance_ocr_app/core/ocr/` | Text extraction and attendance classification |
-| `src/attendance_ocr_app/core/reconciliation/` | OCR name matching |
+| `src/attendance_ocr_app/ocr_core/` | OCR pipeline, configuration, constants, and exceptions |
+| `src/attendance_ocr_app/ocr_core/pdf_ingestion/` | PDF rendering, orientation correction, and deskewing |
+| `src/attendance_ocr_app/ocr_core/segmentation/` | Table and row detection, cropping, and date detection |
+| `src/attendance_ocr_app/ocr_core/ocr/` | Text extraction and attendance classification |
+| `src/attendance_ocr_app/ocr_core/reconciliation/` | OCR name matching |
 | `src/attendance_ocr_app/models/` | Attendance data models |
 | `src/attendance_ocr_app/input_output/` | Roster input and Excel output |
 | `excel_output/` | Shared destination for generated Excel workbooks |

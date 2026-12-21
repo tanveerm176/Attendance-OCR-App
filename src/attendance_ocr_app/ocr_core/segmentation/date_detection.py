@@ -1,6 +1,6 @@
 import numpy as np
 from datetime import datetime
-from attendance_ocr_app.core.ocr.text_extraction import tesseract_ocr
+from attendance_ocr_app.ocr_core.ocr.text_extraction import tesseract_ocr
 
 def detect_sheet_date(table_img_gray: np.ndarray, row_positions, col_positions) -> datetime:
     

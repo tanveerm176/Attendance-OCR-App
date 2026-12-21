@@ -2,7 +2,7 @@ import os
 import cv2
 import numpy as np
 import pytesseract
-from attendance_ocr_app.core.reconciliation.name_matching import clean_ocr_name
+from attendance_ocr_app.ocr_core.reconciliation.name_matching import clean_ocr_name
 
 # pytesseract.pytesseract.tesseract_cmd = r'C:\Users\mtanveer\AppData\Local\Programs\Tesseract-OCR\tesseract.exe'
 

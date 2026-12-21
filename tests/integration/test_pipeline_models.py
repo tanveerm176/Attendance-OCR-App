@@ -3,10 +3,10 @@ from pathlib import Path
 
 import numpy as np
 
-from attendance_ocr_app.core import pipeline as pipeline_module
-from attendance_ocr_app.core.config import PipelineConfig
+from attendance_ocr_app.ocr_core import pipeline as pipeline_module
+from attendance_ocr_app.ocr_core.config import PipelineConfig
 from attendance_ocr_app.models.attendance import AttendanceRecord
-from attendance_ocr_app.core.pipeline import OCRPipeline
+from attendance_ocr_app.ocr_core.pipeline import OCRPipeline
 
 
 def test_pipeline_populates_model_records_and_isolates_dates_and_crops(monkeypatch):
