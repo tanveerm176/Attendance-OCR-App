@@ -17,7 +17,7 @@ physical attendance sheets; the other audit stages remain separate.
 | `src/attendance_ocr_app/data_models/` | Attendance data models |
 | `src/attendance_ocr_app/input_output/` | Roster input and Excel output |
 | `excel_output/` | Shared destination for generated Excel workbooks |
-| `src/attendance_ocr_app/ui/gui/` | Manual review interface |
+| `src/attendance_ocr_app/user_interface/gui/` | Manual review interface |
 | `tests/unit/` | Focused tests for individual OCR components |
 | `tests/integration/` | Pipeline, batch, export, and package integration tests |
 | `tests/e2e/` | Reserved for end-to-end tests |
