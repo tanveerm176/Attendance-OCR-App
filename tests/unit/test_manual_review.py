@@ -8,6 +8,7 @@ import pytest
 from attendance_ocr_app.user_interface.gui import manual_review
 from attendance_ocr_app.ocr_core.constants import RESOLVED_MANUALLY_FLAG, REVIEW_FLAGS
 from attendance_ocr_app.user_interface.gui.manual_review import (
+    _apply_handwritten_names,
     _encode_preview,
     review_flagged_records,
 )
@@ -159,22 +160,45 @@ def test_review_queue_confirms_skips_and_preserves_unvisited_records(monkeypatch
     buttons = {}
 
     class FakeVariable:
-        value = ""
+        def __init__(self, value=""):
+            self.value = value
+            self._traces = []
 
         def set(self, value):
             self.value = value
+            for callback in self._traces:
+                callback()
 
         def get(self):
             return self.value
 
+        def trace_add(self, _mode, callback):
+            self._traces.append(callback)
+
     selected = FakeVariable()
+    string_vars = [
+        selected,
+        FakeVariable("1"),
+        FakeVariable(""),
+    ]
+    # Note: _show_review_queue creates handwritten_count_var, selected_name, manual_name_var.
+    # Map them by order: handwritten_count_var ("1"), selected_name (""), manual_name_var ("").
+    created_vars = []
+
+    def make_string_var(value=""):
+        var = FakeVariable(value)
+        created_vars.append(var)
+        return var
 
     class FakeWidget:
         def __init__(self, parent, **kwargs):
-            if "command" in kwargs:
+            if "command" in kwargs and "text" in kwargs:
                 buttons[kwargs["text"]] = kwargs["command"]
 
         def pack(self, **kwargs):
+            pass
+
+        def pack_forget(self):
             pass
 
         def configure(self, **kwargs):
@@ -212,7 +236,8 @@ def test_review_queue_confirms_skips_and_preserves_unvisited_records(monkeypatch
             pass
 
         def mainloop(self):
-            selected.set("Student A")
+            # created_vars[1] is selected_name (index 0 is handwritten_count_var)
+            created_vars[1].set("Student A")
             buttons["Use selected name"]()
             buttons["Skip"]()
             self.close()
@@ -225,9 +250,10 @@ def test_review_queue_confirms_skips_and_preserves_unvisited_records(monkeypatch
 
     root = FakeRoot()
     monkeypatch.setattr(manual_review.tk, "Tk", lambda: root)
-    monkeypatch.setattr(manual_review.tk, "StringVar", lambda: selected)
+    monkeypatch.setattr(manual_review.tk, "StringVar", make_string_var)
+    monkeypatch.setattr(manual_review.tk, "BooleanVar", lambda value=False: FakeVariable(value))
     monkeypatch.setattr(manual_review.tk, "PhotoImage", lambda **kwargs: object())
-    for widget in ("Label", "Combobox", "Frame", "Button"):
+    for widget in ("Label", "Combobox", "Frame", "Button", "Spinbox", "Checkbutton", "Entry"):
         monkeypatch.setattr(manual_review.ttk, widget, FakeWidget)
 
     assert review_flagged_records(attendance, ["Student A"]) is None
@@ -300,3 +326,161 @@ def test_encode_preview_returns_decodable_png(shape):
     png = np.frombuffer(base64.b64decode(encoded), dtype=np.uint8)
     decoded = cv2.imdecode(png, cv2.IMREAD_COLOR)
     assert decoded.shape == (20, 40, 3)
+
+
+def test_apply_handwritten_names_inserts_multiple_records_in_order():
+    """Verify multi-name handwritten entry updates the first record and inserts extras."""
+    attendance = _review_attendance()
+    handwritten = attendance.records[3]
+    assert handwritten.is_handwritten is True
+
+    _apply_handwritten_names(attendance, handwritten, ["Student A", "Walk In Student"])
+
+    assert [r.matched_name for r in attendance.records] == [
+        None,
+        "Tyler Cituon",
+        None,
+        "Student A",
+        "Walk In Student",
+        "Student Four",
+    ]
+    assert [r.record_index for r in attendance.records] == [1, 2, 3, 4, 5, 6]
+    first, second = attendance.records[3], attendance.records[4]
+    assert first.is_handwritten is True and second.is_handwritten is True
+    assert first.attendance_status == "Present" and second.attendance_status == "Present"
+    assert first.match_flag == RESOLVED_MANUALLY_FLAG
+    assert second.match_flag == RESOLVED_MANUALLY_FLAG
+    assert first.reviewed is True and second.reviewed is True
+    assert first.review_crop is None and second.review_crop is None
+
+
+def test_apply_handwritten_names_dismisses_false_positive_when_zero():
+    """Verify 0 handwritten names removes the stray-mark record and renumbers."""
+    attendance = _review_attendance()
+    handwritten = attendance.records[3]
+
+    _apply_handwritten_names(attendance, handwritten, [])
+
+    assert handwritten not in attendance.records
+    assert [r.record_index for r in attendance.records] == [1, 2, 3, 4]
+    assert [r.matched_name for r in attendance.records] == [
+        None,
+        "Tyler Cituon",
+        None,
+        "Student Four",
+    ]
+
+
+def test_review_queue_handles_multi_name_handwritten_with_manual_entry(monkeypatch):
+    """Verify _show_review_queue steps through multiple handwritten names (roster + manual)."""
+    attendance = _review_attendance()
+    # Keep only the handwritten record so the queue finishes after it.
+    attendance.records = [attendance.records[3]]
+    buttons = {}
+    created_string_vars = []
+    created_bool_vars = []
+
+    class FakeVariable:
+        def __init__(self, value=""):
+            self.value = value
+            self._traces = []
+
+        def set(self, value):
+            self.value = value
+            for callback in self._traces:
+                callback()
+
+        def get(self):
+            return self.value
+
+        def trace_add(self, _mode, callback):
+            self._traces.append(callback)
+
+    def make_string_var(value=""):
+        var = FakeVariable(value)
+        created_string_vars.append(var)
+        return var
+
+    def make_bool_var(value=False):
+        var = FakeVariable(value)
+        created_bool_vars.append(var)
+        return var
+
+    class FakeWidget:
+        def __init__(self, parent, **kwargs):
+            if "command" in kwargs and "text" in kwargs:
+                buttons[kwargs["text"]] = kwargs["command"]
+
+        def pack(self, **kwargs):
+            pass
+
+        def pack_forget(self):
+            pass
+
+        def configure(self, **kwargs):
+            pass
+
+        def bind(self, *args):
+            pass
+
+        def focus_set(self):
+            pass
+
+    class FakeRoot:
+        quit_called = False
+        destroyed = False
+
+        def title(self, *args):
+            pass
+
+        def resizable(self, *args):
+            pass
+
+        def protocol(self, name, callback):
+            self.close = callback
+
+        def update_idletasks(self):
+            pass
+
+        def deiconify(self):
+            pass
+
+        def lift(self):
+            pass
+
+        def focus_force(self):
+            pass
+
+        def mainloop(self):
+            # created_string_vars: [handwritten_count_var, selected_name, manual_name_var]
+            count_var, selected_var, manual_var = created_string_vars
+            manual_toggle_var = created_bool_vars[0]
+
+            # Choose 2 handwritten names: first from roster, second via manual entry.
+            count_var.set("2")
+            selected_var.set("Student A")
+            buttons["Use selected name"]()
+
+            manual_toggle_var.set(True)
+            manual_var.set("  New Enrollee  ")
+            buttons["Use selected name"]()
+
+        def quit(self):
+            self.quit_called = True
+
+        def destroy(self):
+            self.destroyed = True
+
+    root = FakeRoot()
+    monkeypatch.setattr(manual_review.tk, "Tk", lambda: root)
+    monkeypatch.setattr(manual_review.tk, "StringVar", make_string_var)
+    monkeypatch.setattr(manual_review.tk, "BooleanVar", make_bool_var)
+    monkeypatch.setattr(manual_review.tk, "PhotoImage", lambda **kwargs: object())
+    for widget in ("Label", "Combobox", "Frame", "Button", "Spinbox", "Checkbutton", "Entry"):
+        monkeypatch.setattr(manual_review.ttk, widget, FakeWidget)
+
+    review_flagged_records(attendance, ["Student A"])
+
+    assert [r.matched_name for r in attendance.records] == ["Student A", "New Enrollee"]
+    assert all(r.is_handwritten and r.reviewed for r in attendance.records)
+    assert root.quit_called and root.destroyed

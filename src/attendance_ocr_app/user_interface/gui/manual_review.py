@@ -54,6 +54,71 @@ def _encode_preview(image_rgb: np.ndarray, max_width: int = 800, max_height: int
     return base64.b64encode(buffer).decode("ascii")
 
 
+def _renumber_page_records(daily_attendance: DailyAttendance, page_index: int) -> None:
+    """Reassign sequential 1-based ``record_index`` values for one PDF page.
+
+    Called after inserting extra handwritten records or removing a false-positive
+    handwritten record so ``record_index`` stays ordered and gap-free.
+    """
+    next_index = 1
+    for rec in daily_attendance.records:
+        if rec.page_index == page_index:
+            rec.record_index = next_index
+            next_index += 1
+
+
+def _apply_handwritten_names(
+    daily_attendance: DailyAttendance,
+    record: AttendanceRecord,
+    names: Sequence[str],
+) -> None:
+    """Apply zero, one, or multiple resolved names to a handwritten record.
+
+    Args:
+        daily_attendance: The sheet whose ``records`` list will be updated.
+        record: The original ``is_handwritten=True`` record produced by the pipeline.
+        names: Resolved student names entered by the operator. An empty sequence
+            means the handwritten section was a false positive (0 valid names)
+            and should be removed from ``daily_attendance.records``.
+    """
+    if not names:
+        # Remove the stray-mark false positive so it is not exported to Excel.
+        if record in daily_attendance.records:
+            daily_attendance.records.remove(record)
+        record.reviewed = True
+        record.review_crop = None
+        _renumber_page_records(daily_attendance, record.page_index)
+        return
+
+    # First name updates the original pipeline record in place.
+    record.matched_name = names[0]
+    record.match_flag = RESOLVED_MANUALLY_FLAG
+    record.reviewed = True
+    record.review_crop = None
+
+    if len(names) > 1:
+        insert_pos = daily_attendance.records.index(record) + 1
+        for offset, extra_name in enumerate(names[1:]):
+            # Create a separate AttendanceRecord for each additional handwritten
+            # student, inheriting the page index and "Present" status.
+            extra_record = AttendanceRecord(
+                page_index=record.page_index,
+                record_index=record.record_index + offset + 1,
+                ocr_name=record.ocr_name,
+                cleaned_name=record.cleaned_name,
+                matched_name=extra_name,
+                match_score=0.0,
+                match_flag=RESOLVED_MANUALLY_FLAG,
+                attendance_status="Present",
+                is_handwritten=True,
+                reviewed=True,
+                review_crop=None,
+            )
+            daily_attendance.records.insert(insert_pos + offset, extra_record)
+
+    _renumber_page_records(daily_attendance, record.page_index)
+
+
 def _show_review_queue(daily_attendance: DailyAttendance, 
                        review_records: list[AttendanceRecord], 
                        roster: Sequence[str], 
@@ -63,10 +128,11 @@ def _show_review_queue(daily_attendance: DailyAttendance,
     """Show a single window that steps through each record needing review.
 
     For every record the operator sees the name crop, the OCR text, the flag and
-    the match score, and either picks a roster name or skips the record. Picking
-    a name updates the record in place (matched_name and match_flag). This
-    function blocks in the Tk main loop until the last record is handled or the
-    window is closed.
+    the match score, and either picks a roster name (or enters one manually) or
+    skips the record. Handwritten-name sections (``record.is_handwritten``) also
+    let the operator specify how many names appear in the crop (including ``0``
+    to dismiss a false positive) and step through each name while keeping the
+    crop visible.
 
     Args:
         daily_attendance: The sheet the records belong to.
@@ -89,6 +155,24 @@ def _show_review_queue(daily_attendance: DailyAttendance,
     image_label = ttk.Label(parent)
     image_label.pack(padx=12, pady=8)
 
+    # Controls shown only when reviewing a handwritten-name section.
+    handwritten_frame = ttk.Frame(parent)
+    handwritten_count_var = tk.StringVar(value="1")
+    handwritten_step_label = ttk.Label(handwritten_frame)
+    ttk.Label(
+        handwritten_frame,
+        text="Number of names in handwritten section (0 = none):",
+    ).pack(side="left", padx=(0, 6))
+    handwritten_spinbox = ttk.Spinbox(
+        handwritten_frame,
+        from_=0,
+        to=20,
+        width=5,
+        textvariable=handwritten_count_var,
+    )
+    handwritten_spinbox.pack(side="left", padx=(0, 10))
+    handwritten_step_label.pack(side="left")
+
     ttk.Label(parent, text="Select the student's name:").pack(padx=12, pady=(4, 2))
     selected_name = tk.StringVar()
     name_picker = ttk.Combobox(
@@ -100,14 +184,78 @@ def _show_review_queue(daily_attendance: DailyAttendance,
     )
     name_picker.pack(padx=12, pady=(0, 8))
 
+    # Optional manual text entry toggle so off-roster names can be typed.
+    # Include the expected "LastName FirstName" format in both the toggle label
+    # and the hint label above the entry box so operators enter consistent names.
+    manual_mode_var = tk.BooleanVar(value=False)
+    manual_name_var = tk.StringVar()
+    manual_toggle = ttk.Checkbutton(
+        parent,
+        text="Name not in list — enter manually (LastName FirstName)",
+        variable=manual_mode_var,
+    )
+    manual_toggle.pack(padx=12, pady=(0, 4))
+    manual_frame = ttk.Frame(parent)
+    ttk.Label(
+        manual_frame,
+        text="Enter name as: LastName FirstName",
+    ).pack(anchor="w")
+    manual_entry = ttk.Entry(manual_frame, textvariable=manual_name_var, width=48)
+    manual_entry.pack(pady=(2, 0))
+
     # State shared by the nested callbacks below (they rebind it with nonlocal).
     current_review = 0  # index into review_records of the record on screen
+    handwritten_names: list[str] = []  # names collected so far for the current handwritten crop
     confirm_button: ttk.Button  # created after the callbacks that reference it
     current_photo: tk.PhotoImage | None = None
 
+    def _get_handwritten_count() -> int:
+        """Parse the spinbox count, clamping invalid or negative text to 1."""
+        try:
+            return max(0, int(handwritten_count_var.get()))
+        except ValueError:
+            return 1
+
+    def _active_name() -> str:
+        """Return the currently chosen roster name or stripped manual entry."""
+        if manual_mode_var.get():
+            return manual_name_var.get().strip()
+        return selected_name.get()
+
     def update_confirm_state(_event: object = None) -> None:
-        """Enable the confirm button only while a name is selected."""
-        confirm_button.configure(state="normal" if selected_name.get() else "disabled")
+        """Enable/disable inputs and the confirm button for the current state."""
+        record = review_records[current_review]
+        is_zero_handwritten = record.is_handwritten and _get_handwritten_count() == 0
+
+        if manual_mode_var.get():
+            manual_frame.pack(padx=12, pady=(0, 8))
+            name_picker.configure(state="disabled")
+        else:
+            manual_frame.pack_forget()
+            name_picker.configure(state="disabled" if is_zero_handwritten else "readonly")
+
+        if is_zero_handwritten:
+            manual_toggle.configure(state="disabled")
+            confirm_button.configure(state="normal", text="Dismiss (0 names)")
+            return
+
+        manual_toggle.configure(state="normal")
+        if record.is_handwritten and _get_handwritten_count() > len(handwritten_names) + 1:
+            confirm_button.configure(
+                state="normal" if _active_name() else "disabled",
+                text="Next name",
+            )
+        else:
+            confirm_button.configure(
+                state="normal" if _active_name() else "disabled",
+                text="Use selected name",
+            )
+
+        if record.is_handwritten:
+            total = _get_handwritten_count()
+            handwritten_step_label.configure(
+                text=f"(Name {len(handwritten_names) + 1} of {total})" if total > 0 else "(No valid names)"
+            )
 
     def show_current_record() -> None:
         """Fill the window's labels, image and dropdown for the current record."""
@@ -132,9 +280,20 @@ def _show_review_queue(daily_attendance: DailyAttendance,
         current_photo = tk.PhotoImage(data=_encode_preview(crop), format="png")
         image_label.configure(image=current_photo)
 
+        # Show the count selector only for handwritten-name sections.
+        handwritten_names.clear()
+        if record.is_handwritten:
+            handwritten_count_var.set("1")
+            handwritten_spinbox.configure(state="normal")
+            handwritten_frame.pack(padx=12, pady=(0, 8))
+        else:
+            handwritten_frame.pack_forget()
+
         # Pre-select the fuzzy-match suggestion so the operator can just confirm it.
         suggested_name = record.matched_name
         selected_name.set(suggested_name if isinstance(suggested_name, str) else "")
+        manual_mode_var.set(False)
+        manual_name_var.set("")
         update_confirm_state()
 
     def advance(selection: str | None = None) -> None:
@@ -162,9 +321,43 @@ def _show_review_queue(daily_attendance: DailyAttendance,
         show_current_record()
 
     def confirm() -> None:
-        """Accept the dropdown choice, but only if it is a valid roster name."""
-        if selected_name.get() in roster:
-            advance(selected_name.get())
+        """Accept the current selection or step through multi-name handwritten entry."""
+        record = review_records[current_review]
+
+        if record.is_handwritten:
+            total_names = _get_handwritten_count()
+            if total_names == 0:
+                # Operator confirmed there are no valid names in this crop.
+                _apply_handwritten_names(daily_attendance, record, [])
+                advance(None)
+                return
+
+            chosen = _active_name()
+            if not chosen:
+                return
+            if not manual_mode_var.get() and chosen not in roster:
+                return
+
+            handwritten_names.append(chosen)
+            if len(handwritten_names) < total_names:
+                # Lock the count once sub-stepping begins so the target total
+                # stays consistent while the operator enters remaining names.
+                handwritten_spinbox.configure(state="disabled")
+                selected_name.set("")
+                manual_mode_var.set(False)
+                manual_name_var.set("")
+                update_confirm_state()
+                return
+
+            _apply_handwritten_names(daily_attendance, record, handwritten_names)
+            advance(None)
+            return
+
+        chosen = _active_name()
+        if not chosen:
+            return
+        if manual_mode_var.get() or chosen in roster:
+            advance(chosen)
 
     buttons = ttk.Frame(parent)
     buttons.pack(fill="x", padx=12, pady=(0, 12))
@@ -174,6 +367,9 @@ def _show_review_queue(daily_attendance: DailyAttendance,
 
     confirm_button.pack(side="right", padx=(0, 8))
     name_picker.bind("<<ComboboxSelected>>", update_confirm_state)
+    manual_toggle.configure(command=update_confirm_state)
+    manual_name_var.trace_add("write", lambda *_args: update_confirm_state())
+    handwritten_count_var.trace_add("write", lambda *_args: update_confirm_state())
 
     # Closing the window with the X ends the review; remaining records are left unchanged.
     parent.protocol("WM_DELETE_WINDOW", parent.quit)
