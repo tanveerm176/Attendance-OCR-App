@@ -5,19 +5,25 @@ from pathlib import Path
 
 
 OUTPUT_DIR = Path(__file__).resolve().parents[4] / "excel_output"
+DATA_ENTRY_OUTPUT_DIR = OUTPUT_DIR / "data_entry"
 AUDIT_OUTPUT_DIR = OUTPUT_DIR / "data_auditing"
 
 
 def build_excel_output(folder_path: Path, run_time: datetime | None = None) -> Path:
-    """Create and return a timestamped workbook path in the project output folder."""
+    """Create and return a timestamped workbook path in the data-entry output folder."""
     if run_time is None:
         run_time = datetime.now()
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    filename = (
-        f"{folder_path.name}_{run_time.strftime('%m-%d-%Y_%H-%M-%S-%f')}.xlsx"
-    )
-    return OUTPUT_DIR / filename
+    DATA_ENTRY_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    date_part = run_time.strftime("%Y-%m-%d")
+    time_part = run_time.strftime("%I-%M%p")
+    stem = f"{folder_path.name}_{date_part}_{time_part}"
+    candidate = DATA_ENTRY_OUTPUT_DIR / f"{stem}.xlsx"
+    counter = 2
+    while candidate.exists():
+        candidate = DATA_ENTRY_OUTPUT_DIR / f"{stem}_{counter}.xlsx"
+        counter += 1
+    return candidate
 
 
 def build_audit_excel_output(output_path: Path) -> Path:
