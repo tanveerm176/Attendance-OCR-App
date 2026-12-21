@@ -139,13 +139,13 @@ def format_run_report(report: RunReport) -> str:
         (
             f"  Matching     : {report.auto_match_count} Strong Match "
             f"({report.auto_match_rate:.1f}%), {report.resolved_manually_count} Resolved Manually, "
-            f"{report.flagged_unreviewed_count} Still Flagged, "
+            f"{report.flagged_unreviewed_count} Skipped/Unreviewed, "
             f"Avg Score={report.average_match_score:.1f}"
         ),
         (
             f"  Timing/Errors: {report.elapsed_seconds:.2f}s total "
             f"({report.avg_seconds_per_pdf:.2f}s/PDF), "
-            f"{report.error_count} skipped item(s)"
+            f"{report.error_count} page/PDF error(s)"
         ),
     ]
     return "\n".join(lines)

@@ -91,7 +91,8 @@ def test_generate_run_report_computes_metrics_and_formats_summary(tmp_path):
     summary = format_run_report(report)
     assert "2 PDF(s), 2 page(s)" in summary
     assert "33.3%" in summary
-    assert "1 skipped item(s)" in summary
+    assert "1 Skipped/Unreviewed" in summary
+    assert "1 page/PDF error(s)" in summary
 
 
 def test_generate_run_report_handles_empty_batch(tmp_path):
