@@ -29,13 +29,13 @@ def test_pipeline_populates_model_records_and_isolates_dates_and_crops(monkeypat
     monkeypatch.setattr(
         pipeline_module.date_detection, "detect_sheet_date", lambda *_args: next(dates)
     )
-    monkeypatch.setattr(pipeline_module.ocr, "remove_red_strikethrough", lambda crop: crop)
+    monkeypatch.setattr(pipeline_module.text_extraction, "remove_red_strikethrough", lambda crop: crop)
     names = iter(["Student A", "", "Student A", ""])
-    monkeypatch.setattr(pipeline_module.ocr, "tesseract_ocr", lambda _crop: next(names))
+    monkeypatch.setattr(pipeline_module.text_extraction, "tesseract_ocr", lambda _crop: next(names))
     monkeypatch.setattr(
-        pipeline_module.classification, "classify_attendance", lambda _crop: "Present"
+        pipeline_module.attendance_classification, "classify_attendance", lambda _crop: "Present"
     )
-    monkeypatch.setattr(pipeline_module.ocr, "detect_handwritten_names", lambda _crop: True)
+    monkeypatch.setattr(pipeline_module.text_extraction, "detect_handwritten_names", lambda _crop: True)
     pipeline = OCRPipeline(PipelineConfig(roster=["Student A"]))
 
     first = pipeline.run(Path("first.pdf"))

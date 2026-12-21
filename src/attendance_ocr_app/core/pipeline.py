@@ -4,7 +4,7 @@ import pandas as pd
 from pathlib import Path
 from attendance_ocr_app.core.pdf_ingestion import render, rotate, deskew
 from attendance_ocr_app.core.segmentation import table_detection, cropping, date_detection
-from attendance_ocr_app.core.ocr import ocr, classification
+from attendance_ocr_app.core.ocr import text_extraction, attendance_classification
 from attendance_ocr_app.core.reconciliation import reconciliation
 
 from attendance_ocr_app.core.config import PipelineConfig
@@ -160,14 +160,14 @@ class OCRPipeline:
                 
                 # Name sub-crop -> grayscale (tesseract_ocr requires Grayscale Img input)
                 name_crop_rgb = cropping.vertical_img_crop(table_row_rgb, name_x_start+1, name_x_end-10)
-                name_crop_rgb = ocr.remove_red_strikethrough(name_crop_rgb)
+                name_crop_rgb = text_extraction.remove_red_strikethrough(name_crop_rgb)
                 name_crop_gray = cv2.cvtColor(name_crop_rgb, cv2.COLOR_RGB2GRAY)
                 # review_crops.append(name_crop_gray.copy())
-                ocr_name = ocr.tesseract_ocr(name_crop_gray)
+                ocr_name = text_extraction.tesseract_ocr(name_crop_gray)
 
                 # Attendance sub-crop -> stays RGB for color classification
                 attendance_crop_rgb = cropping.vertical_img_crop(table_row_rgb, attendance_x_start, attendance_x_end)
-                attendance_status = classification.classify_attendance(attendance_crop_rgb)
+                attendance_status = attendance_classification.classify_attendance(attendance_crop_rgb)
 
                 # Pass each OCR Name for Fuzzy-Matching and Flagging 
                 clean_name, match_name, match_score, match_flag = reconciliation.match_name(ocr_name, attendance_status, 
@@ -213,7 +213,7 @@ class OCRPipeline:
                 written_names_gray = cv2.cvtColor(
                     written_names, cv2.COLOR_RGB2GRAY
                 )
-                written_flag = ocr.detect_handwritten_names(written_names_gray)
+                written_flag = text_extraction.detect_handwritten_names(written_names_gray)
             else:
                 written_flag = False
 
