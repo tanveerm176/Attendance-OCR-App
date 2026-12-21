@@ -297,3 +297,29 @@ def test_run_batch_skips_export_when_all_pdfs_fail(tmp_path, monkeypatch, capsys
     captured = capsys.readouterr()
     assert "No attendance records were extracted" in captured.out
     assert "bad.pdf (entire PDF): Corrupt PDF" in captured.out
+
+
+def test_batch_cli_no_export_skips_excel_export(tmp_path, monkeypatch, capsys):
+    """Verify --no-export runs batch OCR without writing Excel workbooks."""
+    input_dir = tmp_path / "SONYC1"
+    input_dir.mkdir()
+    (input_dir / "sheet.pdf").touch()
+
+    monkeypatch.setattr(batch_cli, "build_roster", lambda **kwargs: ["Student"])
+    monkeypatch.setattr(batch_cli, "OCRPipeline", lambda config: FakePipeline())
+    monkeypatch.setattr(
+        batch_cli,
+        "export_attendance",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("export_attendance should not be called")),
+    )
+    monkeypatch.setattr(
+        batch_cli,
+        "export_audit_attendance",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("export_audit_attendance should not be called")),
+    )
+
+    exit_code = batch_cli.main(["--input-dir", str(input_dir), "--no-export"])
+
+    assert exit_code == 0
+    captured = capsys.readouterr()
+    assert "Dry run (--no-export): 2 rows processed" in captured.out

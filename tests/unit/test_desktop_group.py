@@ -73,7 +73,7 @@ def test_desktop_loads_roster_for_selected_folder(tmp_path, monkeypatch):
         lambda batch, path: export_calls.append(("audit", path)),
     )
 
-    desktop.main()
+    desktop.main([])
 
     assert roster_calls == [{"group_name": "SONYC2"}]
     assert export_calls == [
@@ -175,7 +175,7 @@ def test_desktop_main_exits_gracefully_when_no_folder_selected(monkeypatch, caps
         lambda **kwargs: (_ for _ in ()).throw(AssertionError("build_roster should not be called")),
     )
 
-    desktop.main()
+    desktop.main([])
 
     captured = capsys.readouterr()
     assert "No folder selected" in captured.out
@@ -258,7 +258,7 @@ def test_desktop_main_shows_warning_when_batch_has_errors(tmp_path, monkeypatch,
         lambda **kwargs: warning_calls.append(kwargs),
     )
 
-    desktop.main()
+    desktop.main([])
 
     captured = capsys.readouterr()
     assert "bad.pdf (page 1): TableDetectionError" in captured.out
@@ -323,3 +323,50 @@ def test_prompt_for_pdf_folder_returns_none_when_no_pdfs_and_cancelled(tmp_path,
     assert desktop.prompt_for_pdf_folder() is None
     assert len(popup_calls) == 1
     assert popup_calls[0]["title"] == "No PDFs Found"
+
+
+def test_desktop_main_no_export_skips_excel_export(tmp_path, monkeypatch, capsys):
+    """Verify --no-export runs desktop OCR/review without writing Excel files."""
+    selected_folder = tmp_path / "SONYC2"
+    selected_folder.mkdir()
+    batch = AttendanceBatch(
+        source_folder=selected_folder,
+        attendance_group=None,
+        attendance_sheets=[
+            DailyAttendance(
+                source_pdf=selected_folder / "sheet.pdf",
+                records=[
+                    AttendanceRecord(
+                        page_index=0,
+                        record_index=1,
+                        ocr_name="Student",
+                        cleaned_name="Student",
+                        matched_name="Student",
+                        match_score=100.0,
+                        match_flag="Strong Match",
+                        attendance_status="Present",
+                    )
+                ],
+            )
+        ],
+    )
+
+    monkeypatch.setattr(desktop, "prompt_for_pdf_folder", lambda: selected_folder)
+    monkeypatch.setattr(desktop, "build_roster", lambda **kwargs: ["Student"])
+    monkeypatch.setattr(desktop, "OCRPipeline", lambda config: object())
+    monkeypatch.setattr(desktop, "process_pdf_folder", lambda *_args, **_kwargs: batch)
+    monkeypatch.setattr(
+        desktop,
+        "export_attendance",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("export_attendance should not be called")),
+    )
+    monkeypatch.setattr(
+        desktop,
+        "export_audit_attendance",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("export_audit_attendance should not be called")),
+    )
+
+    desktop.main(["--no-export"])
+
+    captured = capsys.readouterr()
+    assert "Dry run (--no-export): 1 rows processed" in captured.out

@@ -157,6 +157,7 @@ def run_batch(
     *,
     roster_path: Path | None = None,
     source_path_root: str | None = None,
+    no_export: bool = False,
 ) -> Path | None:
     """Configure the OCR pipeline, process the input folder, and export Excel.
 
@@ -167,9 +168,12 @@ def run_batch(
         roster_path: Optional text file to use instead of the database roster.
         source_path_root: Optional path prefix to record in source links,
             useful when the process runs in Docker but users need host paths.
+        no_export: When ``True``, skip writing Excel workbooks and return
+            ``None`` (useful for test runs).
 
     Returns:
-        The generated workbook path in the package's output directory.
+        The generated workbook path in the package's output directory, or
+        ``None`` when ``no_export`` is enabled or no records were extracted.
     """
     if roster_path is not None:
         roster = build_roster(roster_path=roster_path)
@@ -185,7 +189,13 @@ def run_batch(
 
     record_count = sum(len(sheet.records) for sheet in attendance_batch.attendance_sheets)
     output_path: Path | None = None
-    if record_count > 0:
+    if no_export:
+        # Skip workbook creation when the user only wants to test OCR/errors.
+        print(
+            f"Dry run (--no-export): {record_count} rows processed across "
+            f"{len(attendance_batch.attendance_sheets)} sheet(s); skipping Excel export."
+        )
+    elif record_count > 0:
         output_path = build_excel_output(input_dir)
         audit_output_path = build_audit_excel_output(output_path)
         export_attendance(attendance_batch, output_path)
@@ -243,6 +253,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             "the process; useful for recording a host path when running in Docker"
         ),
     )
+    parser.add_argument(
+        "--no-export",
+        action="store_true",
+        help="Run OCR without writing Excel workbooks (useful for test runs)",
+    )
     # Accept an argv parameter so the CLI can also be exercised directly in tests.
     args = parser.parse_args(argv)
 
@@ -250,6 +265,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.input_dir,
         roster_path=args.roster,
         source_path_root=args.source_path_root,
+        no_export=args.no_export,
     )
     return 0
 

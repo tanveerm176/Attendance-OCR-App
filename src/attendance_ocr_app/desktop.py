@@ -3,11 +3,12 @@
 from dotenv import load_dotenv
 load_dotenv()  # populates os.environ from .env, before anything else runs
 
+import argparse
 import time
 import itertools
 import tkinter as tk
 import pandas as pd
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
@@ -200,8 +201,25 @@ def _show_error_warning(summary: str) -> None:
         root.destroy()
 
 
-def main():
-    """Coordinate folder selection, OCR, flagged-name review, and Excel export."""
+def main(argv: Sequence[str] | None = None) -> None:
+    """Coordinate folder selection, OCR, flagged-name review, and Excel export.
+
+    Args:
+        argv: Optional command-line argument sequence. When omitted, arguments
+            are read from ``sys.argv``. Supports ``--no-export`` to run the
+            full desktop workflow (including manual review) without writing
+            Excel workbooks.
+    """
+    parser = argparse.ArgumentParser(
+        description="Run attendance OCR with the desktop folder picker and review GUI."
+    )
+    parser.add_argument(
+        "--no-export",
+        action="store_true",
+        help="Run OCR and manual review without writing Excel workbooks",
+    )
+    args = parser.parse_args(argv)
+
     folder_path = prompt_for_pdf_folder()
     if folder_path is None:
         print("No folder selected — exiting.")
@@ -222,7 +240,13 @@ def main():
     )
 
     record_count = sum(len(sheet.records) for sheet in attendance_batch.attendance_sheets)
-    if record_count > 0:
+    if args.no_export:
+        # Skip workbook creation when the user only wants to test OCR/review.
+        print(
+            f"Dry run (--no-export): {record_count} rows processed across "
+            f"{len(attendance_batch.attendance_sheets)} sheet(s); skipping Excel export."
+        )
+    elif record_count > 0:
         output_path = build_excel_output(attendance_batch.source_folder)
         audit_output_path = build_audit_excel_output(output_path)
         export_attendance(attendance_batch, output_path)
