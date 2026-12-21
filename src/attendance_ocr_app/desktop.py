@@ -18,7 +18,7 @@ from attendance_ocr_app.input_output.input.roster import build_roster
 from attendance_ocr_app.input_output.output.excel import export_attendance
 from attendance_ocr_app.input_output.output.paths import build_excel_output
 from attendance_ocr_app.user_interface.gui.manual_review import review_flagged_records
-from attendance_ocr_app.data_models.attendance import AttendanceBatch, DailyAttendance
+from attendance_ocr_app.data_models.attendance_schema import AttendanceBatch, DailyAttendance
 
 def prompt_for_pdf_folder() -> Path:
     """Ask the user to select one group's folder of scanned sign-in sheets."""

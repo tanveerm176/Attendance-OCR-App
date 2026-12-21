@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from attendance_ocr_app.input_output.output.excel_formatting import format_attendance_worksheet
 from openpyxl.styles import Alignment
-from attendance_ocr_app.data_models.attendance import AttendanceBatch
+from attendance_ocr_app.data_models.attendance_schema import AttendanceBatch
 
 
 OUTPUT_COLUMNS = {

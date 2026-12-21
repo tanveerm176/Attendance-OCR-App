@@ -11,7 +11,7 @@ from attendance_ocr_app.user_interface.gui.manual_review import (
     _encode_preview,
     review_flagged_records,
 )
-from attendance_ocr_app.data_models.attendance import AttendanceRecord, DailyAttendance
+from attendance_ocr_app.data_models.attendance_schema import AttendanceRecord, DailyAttendance
 
 
 def _review_attendance() -> DailyAttendance:
