@@ -41,11 +41,14 @@ class RunReport:
     error_count: int
     elapsed_seconds: float
     avg_seconds_per_pdf: float
+    status: str = "completed"
 
 
 def generate_run_report(
     attendance_batch: AttendanceBatch,
     elapsed_seconds: float = 0.0,
+    *,
+    status: str = "completed",
 ) -> RunReport:
     """Compute OCR quality, attendance, and throughput metrics for a batch.
 
@@ -114,13 +117,19 @@ def generate_run_report(
         error_count=len(attendance_batch.errors),
         elapsed_seconds=round(elapsed_seconds, 2),
         avg_seconds_per_pdf=avg_seconds_per_pdf,
+        status=status,
     )
 
 
 def format_run_report(report: RunReport) -> str:
     """Format a ``RunReport`` into a concise multi-line summary for logging."""
+    header = (
+        "Run Summary:"
+        if report.status == "completed"
+        else f"Run Summary ({report.status}):"
+    )
     lines = [
-        "Run Summary:",
+        header,
         f"  PDFs / Pages : {report.pdf_count} PDF(s), {report.page_count} page(s)",
         (
             f"  Rows         : {report.record_count} total "

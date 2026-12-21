@@ -152,6 +152,7 @@ def _show_review_queue(daily_attendance: DailyAttendance,
     """
     parent.title("Review OCR names")
     parent.resizable(True, True)
+    is_toplevel = isinstance(parent, tk.Toplevel)
 
     progress_label = ttk.Label(parent)
     progress_label.pack(padx=12, pady=(12, 4))
@@ -392,7 +393,9 @@ def _show_review_queue(daily_attendance: DailyAttendance,
                 raise ValueError(f"Missing image crop for OCR review row {record.record_index}")
             # Tkinter doesn't hold a Python reference to the image, so keep one in the
             # enclosing scope or it is garbage-collected and the label goes blank.
-            current_photo = tk.PhotoImage(data=_encode_preview(crop), format="png")
+            current_photo = tk.PhotoImage(
+                data=_encode_preview(crop), format="png", master=parent
+            )
             image_label.configure(image=current_photo)
             image_label.pack(before=buttons, padx=12, pady=8)
         else:
@@ -418,7 +421,7 @@ def _show_review_queue(daily_attendance: DailyAttendance,
                     f"Missing attendance image crop for review row {record.record_index}"
                 )
             current_attendance_photo = tk.PhotoImage(
-                data=_encode_preview(att_crop), format="png"
+                data=_encode_preview(att_crop), format="png", master=parent
             )
             attendance_image_label.configure(image=current_attendance_photo)
             # Pre-select suggested Present/Absent for ambiguous ink; leave blank
@@ -441,6 +444,13 @@ def _show_review_queue(daily_attendance: DailyAttendance,
         manual_name_var.set(MANUAL_ENTRY_PLACEHOLDER)
         update_confirm_state()
 
+    def _finish_queue() -> None:
+        """Close the review window (destroying Toplevel modals or exiting Tk mainloop)."""
+        if is_toplevel:
+            parent.destroy()
+        else:
+            parent.quit()
+
     def advance(selection: str | None = None) -> None:
         """Apply the operator's choice to the current record and move to the next.
 
@@ -459,8 +469,7 @@ def _show_review_queue(daily_attendance: DailyAttendance,
         current_review += 1
 
         if current_review == len(review_records):
-            # quit() only stops the main loop; the caller destroys the window.
-            parent.quit()
+            _finish_queue()
             return
         
         show_current_record()
@@ -536,7 +545,7 @@ def _show_review_queue(daily_attendance: DailyAttendance,
     attendance_choice_var.trace_add("write", lambda *_args: update_confirm_state())
 
     # Closing the window with the X ends the review; remaining records are left unchanged.
-    parent.protocol("WM_DELETE_WINDOW", parent.quit)
+    parent.protocol("WM_DELETE_WINDOW", _finish_queue)
     name_picker.focus_set()
     show_current_record()
 
@@ -545,13 +554,18 @@ def _show_review_queue(daily_attendance: DailyAttendance,
     parent.deiconify()
     parent.lift()
     parent.focus_force()
-    parent.mainloop()
+    if is_toplevel:
+        # Modal Toplevel waits inside the caller's existing Tk event loop.
+        parent.wait_window(parent)
+    else:
+        parent.mainloop()
 
 
 def review_flagged_records(daily_attendance: DailyAttendance, 
                            roster: Sequence[str], 
                            *, 
-                           dialog: NameSelectionDialog | None = None) -> None:
+                           dialog: NameSelectionDialog | None = None,
+                           parent: tk.Misc | None = None) -> None:
     """Let an operator resolve the records on a sheet that were flagged for review.
 
     Records are updated in place: a confirmed choice sets matched_name and
@@ -594,6 +608,13 @@ def review_flagged_records(daily_attendance: DailyAttendance,
                         f"Missing attendance image crop for review row {record.record_index}"
                     )
             
+        if parent is not None:
+            modal = tk.Toplevel(parent)
+            modal.transient(parent)
+            modal.grab_set()
+            _show_review_queue(daily_attendance, review_records, roster, parent=modal)
+            return None
+
         root = tk.Tk()
 
         try:

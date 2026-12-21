@@ -61,10 +61,17 @@ class OCRPipeline:
 
         for img_index, img_rgb in enumerate(image_list):
             try:
+                logger.info(
+                    "[%s | page %d] Stage 0: Rendering PDF page",
+                    pdf_path.name,
+                    img_index + 1,
+                )
                 # Process each page into temporary lists first so that if an
                 # exception happens midway through a page, partial/incomplete
                 # rows from that broken page are not added to daily_attendance.
-                page_records, page_date = self._process_page(img_index, img_rgb)
+                page_records, page_date = self._process_page(
+                    img_index, img_rgb, pdf_name=pdf_path.name
+                )
             except Exception as exc:
                 # Catch any page-level failure (e.g., missing table lines,
                 # unparseable date, OpenCV error) so one bad page does not
@@ -102,12 +109,15 @@ class OCRPipeline:
         self,
         img_index: int,
         img_rgb: np.ndarray,
+        *,
+        pdf_name: str = "",
     ) -> tuple[list[AttendanceRecord], object]:
         """Run deskew, table detection, OCR, and matching on a single page.
 
         Args:
             img_index: Zero-based page number within the PDF.
             img_rgb: Rendered RGB image array for this page.
+            pdf_name: Optional source PDF filename for stage logging.
 
         Returns:
             A ``(page_records, page_date)`` tuple where ``page_records`` is the
@@ -124,8 +134,10 @@ class OCRPipeline:
         cfg = self.config
         page_records: list[AttendanceRecord] = []
         page_date = None
+        page_tag = f"[{pdf_name or 'PDF'} | page {img_index + 1}]"
 
-        # --- Stage 1: Convert to Grayscale ---
+        # --- Stage 1: Convert to Grayscale & Deskew ---
+        logger.info("%s Stage 1: Converting to grayscale & deskewing", page_tag)
         img_gray = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2GRAY)
 
         # --- Stage 1.25: Correct PDF Orientation ---
@@ -139,7 +151,8 @@ class OCRPipeline:
             img_gray = deskew.correct_skew(img_gray, img_skew_angle)
             img_rgb = deskew.correct_skew(img_rgb, img_skew_angle)
 
-        # --- Stage 2: Vertical Line Detection ---
+        # --- Stage 2: Vertical & Horizontal Line Detection ---
+        logger.info("%s Stage 2: Detecting table boundaries & date", page_tag)
         vertical_lines = table_detection.get_vertical_line_positions(img_gray)
 
         if len(vertical_lines) <= cfg.img_crop_end:
@@ -203,6 +216,11 @@ class OCRPipeline:
             )
         )
 
+        logger.info(
+            "%s Stage 3: Extracting %d student rows (OCR + attendance)",
+            page_tag,
+            len(student_rows),
+        )
         student_index = 1
         # Process only intervals consistent with the typical student-row height.
         for row_top_line, row_bottom_line in student_rows:
@@ -255,6 +273,7 @@ class OCRPipeline:
             student_index += 1
 
         # ---- Detect Handwritten Names at Bottom of Sheet if any ----
+        logger.info("%s Stage 4: Checking handwritten-name section", page_tag)
         written_start, written_end = handwritten_bounds
         written_section = cropping.horizontal_img_crop(
             table_img_rgb, written_start, written_end

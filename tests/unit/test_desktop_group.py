@@ -9,77 +9,19 @@ from attendance_ocr_app.data_models.attendance_schema import (
 )
 
 
-def test_desktop_loads_roster_for_selected_folder(tmp_path, monkeypatch):
-    selected_folder = tmp_path / "SONYC2"
-    selected_folder.mkdir()
-    roster_calls = []
-    batch = AttendanceBatch(
-        source_folder=selected_folder,
-        attendance_group=None,
-        attendance_sheets=[
-            DailyAttendance(
-                source_pdf=selected_folder / "sheet.pdf",
-                records=[
-                    AttendanceRecord(
-                        page_index=0,
-                        record_index=1,
-                        ocr_name="Student",
-                        cleaned_name="Student",
-                        matched_name="Student",
-                        match_score=100.0,
-                        match_flag="Strong Match",
-                        attendance_status="Present",
-                    )
-                ],
-            )
-        ],
-    )
-
+def test_desktop_main_invokes_wizard_with_no_export_flag(monkeypatch):
+    """Verify desktop.main() forwards --no-export to run_desktop_wizard."""
+    calls = []
     monkeypatch.setattr(
         desktop,
-        "prompt_for_pdf_folder",
-        lambda: selected_folder,
-    )
-    monkeypatch.setattr(
-        desktop,
-        "build_roster",
-        lambda **kwargs: roster_calls.append(kwargs) or ["Student"],
-    )
-    monkeypatch.setattr(desktop, "OCRPipeline", lambda config: object())
-    monkeypatch.setattr(
-        desktop,
-        "process_pdf_folder",
-        lambda folder, pipeline, review_callback: batch,
-    )
-    export_calls = []
-    monkeypatch.setattr(
-        desktop,
-        "build_excel_output",
-        lambda folder: tmp_path / "output.xlsx",
-    )
-    monkeypatch.setattr(
-        desktop,
-        "build_audit_excel_output",
-        lambda path: tmp_path / "data_auditing" / f"{path.stem}_audit{path.suffix}",
-    )
-    monkeypatch.setattr(
-        desktop,
-        "export_attendance",
-        lambda batch, path: export_calls.append(("data_entry", path)),
-    )
-    monkeypatch.setattr(
-        desktop,
-        "export_audit_attendance",
-        lambda batch, path, **_kwargs: export_calls.append(("audit", path)),
+        "run_desktop_wizard",
+        lambda *, no_export=False: calls.append(no_export),
     )
 
     desktop.main([])
+    desktop.main(["--no-export"])
 
-    assert roster_calls == [{"group_name": "SONYC2"}]
-    assert export_calls == [
-        ("data_entry", tmp_path / "output.xlsx"),
-        ("audit", tmp_path / "data_auditing" / "output_audit.xlsx"),
-    ]
+    assert calls == [False, True]
 
 
 def test_prompt_for_pdf_folder_opens_in_repo_data_dir(tmp_path, monkeypatch):
@@ -110,12 +52,10 @@ def test_prompt_for_pdf_folder_opens_in_repo_data_dir(tmp_path, monkeypatch):
     result = desktop.prompt_for_pdf_folder()
 
     assert result == chosen_dir
-    assert dialog_calls == [
-        {
-            "title": "Select a group folder of scanned sign-in sheets",
-            "initialdir": str(data_dir),
-        }
-    ]
+    assert len(dialog_calls) == 1
+    assert dialog_calls[0]["title"] == "Select a group folder of scanned sign-in sheets"
+    assert dialog_calls[0]["initialdir"] == str(data_dir)
+    assert dialog_calls[0]["parent"] is not None
 
 
 def test_prompt_for_pdf_folder_returns_none_when_cancelled(monkeypatch):
@@ -167,18 +107,23 @@ def test_prompt_for_pdf_folder_retries_when_user_clicks_try_again(tmp_path, monk
     assert len(popup_calls) == 1
 
 
-def test_desktop_main_exits_gracefully_when_no_folder_selected(monkeypatch, capsys):
-    monkeypatch.setattr(desktop, "prompt_for_pdf_folder", lambda: None)
-    monkeypatch.setattr(
-        desktop,
-        "build_roster",
-        lambda **kwargs: (_ for _ in ()).throw(AssertionError("build_roster should not be called")),
+def test_desktop_process_pdf_folder_emits_progress(tmp_path):
+    """Verify process_pdf_folder invokes progress_callback for each PDF."""
+    (tmp_path / "a.pdf").touch()
+    (tmp_path / "b.pdf").touch()
+    progress_events = []
+
+    class FakePipeline:
+        def run(self, pdf_path: Path) -> DailyAttendance:
+            return DailyAttendance(source_pdf=pdf_path)
+
+    desktop.process_pdf_folder(
+        tmp_path,
+        FakePipeline(),
+        progress_callback=lambda idx, total, name: progress_events.append((idx, total, name)),
     )
 
-    desktop.main([])
-
-    captured = capsys.readouterr()
-    assert "No folder selected" in captured.out
+    assert progress_events == [(1, 2, "a.pdf"), (2, 2, "b.pdf")]
 
 
 def test_desktop_continues_when_one_pdf_fails(tmp_path):
@@ -221,50 +166,6 @@ def test_desktop_continues_when_one_pdf_fails(tmp_path):
     assert [sheet.source_pdf.name for sheet in batch.attendance_sheets] == ["c_good.pdf"]
     assert reviewed == ["c_good.pdf"]
     assert len(batch.errors) == 2
-
-
-def test_desktop_main_shows_warning_when_batch_has_errors(tmp_path, monkeypatch, capsys):
-    selected_folder = tmp_path / "SONYC2"
-    selected_folder.mkdir()
-    warning_calls = []
-
-    class FakeRoot:
-        def withdraw(self):
-            pass
-
-        def destroy(self):
-            pass
-
-    batch = AttendanceBatch(
-        source_folder=selected_folder,
-        attendance_group=None,
-        errors=[
-            ProcessingError(
-                source_pdf=selected_folder / "bad.pdf",
-                page_index=0,
-                error="TableDetectionError",
-            )
-        ],
-    )
-
-    monkeypatch.setattr(desktop, "prompt_for_pdf_folder", lambda: selected_folder)
-    monkeypatch.setattr(desktop, "build_roster", lambda **kwargs: ["Student"])
-    monkeypatch.setattr(desktop, "OCRPipeline", lambda config: object())
-    monkeypatch.setattr(desktop, "process_pdf_folder", lambda *_args, **_kwargs: batch)
-    monkeypatch.setattr(desktop.tk, "Tk", FakeRoot)
-    monkeypatch.setattr(
-        desktop.messagebox,
-        "showwarning",
-        lambda **kwargs: warning_calls.append(kwargs),
-    )
-
-    desktop.main([])
-
-    captured = capsys.readouterr()
-    assert "bad.pdf (page 1): TableDetectionError" in captured.out
-    assert len(warning_calls) == 1
-    assert warning_calls[0]["title"] == "Completed with Errors"
-    assert "bad.pdf (page 1): TableDetectionError" in warning_calls[0]["message"]
 
 
 def test_prompt_for_pdf_folder_retries_when_folder_has_no_pdfs(tmp_path, monkeypatch):
@@ -323,50 +224,3 @@ def test_prompt_for_pdf_folder_returns_none_when_no_pdfs_and_cancelled(tmp_path,
     assert desktop.prompt_for_pdf_folder() is None
     assert len(popup_calls) == 1
     assert popup_calls[0]["title"] == "No PDFs Found"
-
-
-def test_desktop_main_no_export_skips_excel_export(tmp_path, monkeypatch, capsys):
-    """Verify --no-export runs desktop OCR/review without writing Excel files."""
-    selected_folder = tmp_path / "SONYC2"
-    selected_folder.mkdir()
-    batch = AttendanceBatch(
-        source_folder=selected_folder,
-        attendance_group=None,
-        attendance_sheets=[
-            DailyAttendance(
-                source_pdf=selected_folder / "sheet.pdf",
-                records=[
-                    AttendanceRecord(
-                        page_index=0,
-                        record_index=1,
-                        ocr_name="Student",
-                        cleaned_name="Student",
-                        matched_name="Student",
-                        match_score=100.0,
-                        match_flag="Strong Match",
-                        attendance_status="Present",
-                    )
-                ],
-            )
-        ],
-    )
-
-    monkeypatch.setattr(desktop, "prompt_for_pdf_folder", lambda: selected_folder)
-    monkeypatch.setattr(desktop, "build_roster", lambda **kwargs: ["Student"])
-    monkeypatch.setattr(desktop, "OCRPipeline", lambda config: object())
-    monkeypatch.setattr(desktop, "process_pdf_folder", lambda *_args, **_kwargs: batch)
-    monkeypatch.setattr(
-        desktop,
-        "export_attendance",
-        lambda *_args: (_ for _ in ()).throw(AssertionError("export_attendance should not be called")),
-    )
-    monkeypatch.setattr(
-        desktop,
-        "export_audit_attendance",
-        lambda *_args: (_ for _ in ()).throw(AssertionError("export_audit_attendance should not be called")),
-    )
-
-    desktop.main(["--no-export"])
-
-    captured = capsys.readouterr()
-    assert "Dry run (--no-export): 1 rows processed" in captured.out

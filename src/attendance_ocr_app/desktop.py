@@ -26,6 +26,7 @@ from attendance_ocr_app.input_output.exporters.output_paths import (
     build_excel_output,
 )
 from attendance_ocr_app.user_interface.gui.manual_review import review_flagged_records
+from attendance_ocr_app.user_interface.gui.progress_window import ProgressWindow
 from attendance_ocr_app.data_models.attendance_schema import (
     AttendanceBatch,
     DailyAttendance,
@@ -66,18 +67,23 @@ def _find_pdf_paths(folder_path: Path) -> list[Path]:
     )
 
 
-def prompt_for_pdf_folder() -> Path | None:
+def prompt_for_pdf_folder(parent: tk.Misc | None = None) -> Path | None:
     """Ask the user to select a group folder containing scanned PDF sign-in sheets.
 
     If the user cancels the dialog or chooses a folder with no PDF files, a
     Retry/Cancel popup lets them try again or exit cleanly by returning ``None``.
+    When ``parent`` is supplied, dialogs are parented to that existing Tk window
+    instead of creating a temporary hidden root window.
     """
-    root = tk.Tk()
-    root.withdraw()  # hide the empty root window, only show the dialog
+    owns_root = parent is None
+    dialog_parent = tk.Tk() if owns_root else parent
+    if owns_root:
+        dialog_parent.withdraw()  # hide the empty root window, only show the dialog
 
     try:
-        dialog_kwargs = {
+        dialog_kwargs: dict[str, object] = {
             "title": "Select a group folder of scanned sign-in sheets",
+            "parent": dialog_parent,
         }
         if DEFAULT_INPUT_DIR.is_dir():
             dialog_kwargs["initialdir"] = str(DEFAULT_INPUT_DIR)
@@ -89,7 +95,7 @@ def prompt_for_pdf_folder() -> Path | None:
                 retry = messagebox.askretrycancel(
                     title="No Folder Selected",
                     message="No folder was selected. Would you like to try again, or cancel to exit?",
-                    parent=root,
+                    parent=dialog_parent,
                 )
                 if not retry:
                     return None
@@ -107,12 +113,13 @@ def prompt_for_pdf_folder() -> Path | None:
                     f"No PDF files were found in '{folder_path.name}'. "
                     "Would you like to try again, or cancel to exit?"
                 ),
-                parent=root,
+                parent=dialog_parent,
             )
             if not retry:
                 return None
     finally:
-        root.destroy()
+        if owns_root:
+            dialog_parent.destroy()
 
 
 def prompt_for_date() -> str:
@@ -127,12 +134,17 @@ def prompt_for_date() -> str:
             print(f"'{raw}' isn't a valid MM/DD/YYYY date — try again.")
 
 
-def process_pdf_folder(folder_path: Path, pipeline: OCRPipeline,
-    review_callback: Callable[[DailyAttendance], None] | None = None) -> AttendanceBatch:
+def process_pdf_folder(
+    folder_path: Path,
+    pipeline: OCRPipeline,
+    review_callback: Callable[[DailyAttendance], None] | None = None,
+    progress_callback: Callable[[int, int, str], None] | None = None,
+) -> AttendanceBatch:
     """Process PDFs in name order and combine their attendance rows.
 
     The optional review callback runs on each PDF's results before the next PDF
-    starts. Review decisions update the sheets in place.
+    starts. The optional progress callback receives ``(index, total, filename)``
+    before each PDF begins so callers can update a UI without importing Tkinter.
     """
     # Keep only files with a .pdf extension and process them in a stable,
     # case-insensitive filename order.
@@ -145,8 +157,11 @@ def process_pdf_folder(folder_path: Path, pipeline: OCRPipeline,
                 source_folder=folder_path,
                 attendance_group=None)
     
-    for pdf_path in pdf_paths:
-        logger.info("Processing %s...", pdf_path.name)
+    total_pdfs = len(pdf_paths)
+    for index, pdf_path in enumerate(pdf_paths, start=1):
+        if progress_callback is not None:
+            progress_callback(index, total_pdfs, pdf_path.name)
+        logger.debug("Processing %s...", pdf_path.name)
         try:
             daily_attendance = pipeline.run(pdf_path)
         except Exception as exc:
@@ -210,6 +225,25 @@ def _show_error_warning(summary: str) -> None:
         root.destroy()
 
 
+def run_desktop_wizard(*, no_export: bool = False) -> AttendanceBatch | None:
+    """Launch the 4-stage interactive desktop progress wizard."""
+    wizard = ProgressWindow(
+        no_export=no_export,
+        folder_selector=prompt_for_pdf_folder,
+        pdf_finder=_find_pdf_paths,
+        roster_loader=build_roster,
+        pipeline_factory=lambda roster: OCRPipeline(config=PipelineConfig(roster=list(roster))),
+        folder_processor=process_pdf_folder,
+        review_runner=review_flagged_records,
+        output_path_builder=build_excel_output,
+        audit_path_builder=build_audit_excel_output,
+        exporter=export_attendance,
+        audit_exporter=export_audit_attendance,
+        error_formatter=_format_error_summary,
+    )
+    return wizard.run()
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     """Coordinate folder selection, OCR, flagged-name review, and Excel export.
 
@@ -236,56 +270,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     configure_logging(level=logging.DEBUG if args.verbose else logging.INFO)
 
-    folder_path = prompt_for_pdf_folder()
-    if folder_path is None:
-        logger.info("No folder selected — exiting.")
-        return
-
-    # Start the timer
-    start_time = time.perf_counter()  
-    
-    roster = build_roster(group_name=folder_path.name)
-    config = PipelineConfig(roster=roster)
-    pipeline = OCRPipeline(config=config)
-
-    attendance_batch = process_pdf_folder(
-        folder_path,
-        pipeline,
-        # Reconcile flagged names against the roster in the visual review UI.
-        review_callback=lambda attendance: review_flagged_records(attendance, roster)
-    )
-
-    elapsed_seconds = time.perf_counter() - start_time
-    report = generate_run_report(attendance_batch, elapsed_seconds=elapsed_seconds)
-
-    record_count = sum(len(sheet.records) for sheet in attendance_batch.attendance_sheets)
-    if args.no_export:
-        # Skip workbook creation when the user only wants to test OCR/review.
-        logger.info(
-            "Dry run (--no-export): %d rows processed across %d sheet(s); skipping Excel export.",
-            record_count,
-            len(attendance_batch.attendance_sheets),
-        )
-    elif record_count > 0:
-        output_path = build_excel_output(attendance_batch.source_folder)
-        audit_output_path = build_audit_excel_output(output_path)
-        export_attendance(attendance_batch, output_path)
-        export_audit_attendance(attendance_batch, audit_output_path)
-        logger.info("Done - %d rows written to %s and %s", record_count, output_path, audit_output_path)
-    else:
-        logger.warning("No attendance records were extracted; skipping Excel export.")
-
-    logger.info("%s", format_run_report(report))
-    append_run_history(report)
-
-    if attendance_batch.errors:
-        summary = _format_error_summary(attendance_batch.errors)
-        logger.warning("%s", summary)
-        _show_error_warning(summary)
-
-    logger.info("Execution time: %.6f seconds", elapsed_seconds)
-
-    return
+    run_desktop_wizard(no_export=args.no_export)
 
 if __name__ == "__main__":
     main()
