@@ -70,7 +70,7 @@ def test_desktop_loads_roster_for_selected_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(
         desktop,
         "export_audit_attendance",
-        lambda batch, path: export_calls.append(("audit", path)),
+        lambda batch, path, **_kwargs: export_calls.append(("audit", path)),
     )
 
     desktop.main([])

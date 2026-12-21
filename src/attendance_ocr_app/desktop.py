@@ -32,6 +32,11 @@ from attendance_ocr_app.data_models.attendance_schema import (
     ProcessingError,
 )
 from attendance_ocr_app.utilities.logging_config import configure_logging
+from attendance_ocr_app.utilities.reporting import (
+    append_run_history,
+    format_run_report,
+    generate_run_report,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -250,6 +255,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         review_callback=lambda attendance: review_flagged_records(attendance, roster)
     )
 
+    elapsed_seconds = time.perf_counter() - start_time
+    report = generate_run_report(attendance_batch, elapsed_seconds=elapsed_seconds)
+
     record_count = sum(len(sheet.records) for sheet in attendance_batch.attendance_sheets)
     if args.no_export:
         # Skip workbook creation when the user only wants to test OCR/review.
@@ -267,17 +275,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     else:
         logger.warning("No attendance records were extracted; skipping Excel export.")
 
+    logger.info("%s", format_run_report(report))
+    append_run_history(report)
+
     if attendance_batch.errors:
         summary = _format_error_summary(attendance_batch.errors)
         logger.warning("%s", summary)
         _show_error_warning(summary)
 
-    # End the timer
-    end_time = time.perf_counter()
-
-    # Calculate total execution time
-    execution_time = end_time - start_time
-    logger.info("Execution time: %.6f seconds", execution_time)
+    logger.info("Execution time: %.6f seconds", elapsed_seconds)
 
     return
 

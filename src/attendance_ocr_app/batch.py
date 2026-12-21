@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import time
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from collections.abc import Sequence
 
@@ -28,6 +29,11 @@ from attendance_ocr_app.data_models.attendance_schema import (
     ProcessingError,
 )
 from attendance_ocr_app.utilities.logging_config import configure_logging
+from attendance_ocr_app.utilities.reporting import (
+    append_run_history,
+    format_run_report,
+    generate_run_report,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -183,6 +189,7 @@ def run_batch(
         ``None`` when ``no_export`` is enabled or no records were extracted.
     """
     configure_logging(level=log_level)
+    start_time = time.perf_counter()
 
     if roster_path is not None:
         roster = build_roster(roster_path=roster_path)
@@ -195,6 +202,9 @@ def run_batch(
         pipeline,
         source_path_root=source_path_root,
     )
+
+    elapsed_seconds = time.perf_counter() - start_time
+    report = generate_run_report(attendance_batch, elapsed_seconds=elapsed_seconds)
 
     record_count = sum(len(sheet.records) for sheet in attendance_batch.attendance_sheets)
     output_path: Path | None = None
@@ -213,6 +223,9 @@ def run_batch(
         logger.info("Done - %d rows written to %s and %s", record_count, output_path, audit_output_path)
     else:
         logger.warning("No attendance records were extracted; skipping Excel export.")
+
+    logger.info("%s", format_run_report(report))
+    append_run_history(report)
 
     if attendance_batch.errors:
         logger.warning("%s", _format_error_summary(attendance_batch.errors))
