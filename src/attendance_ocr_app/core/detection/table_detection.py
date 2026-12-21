@@ -147,7 +147,7 @@ def split_student_rows_and_handwritten_region(
             return student_rows, (last_student_bottom, handwritten_end)
 
     # Without a detected gap, inspect a bounded region just below the last line.
-    handwriting_height = round(typical_row_height * 1.5)
+    handwriting_height = round(typical_row_height * 4)
     handwritten_start = horizontal_lines[-1]
     handwritten_end = min(image_height, handwritten_start + handwriting_height)
     return student_rows, (handwritten_start, handwritten_end)

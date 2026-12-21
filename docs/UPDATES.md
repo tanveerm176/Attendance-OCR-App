@@ -2,6 +2,11 @@
 
 ## OCR Pipeline Performance Optimization
 
+1. ADD ENROLLMENT STATUS TO DB
+2. reporting & logging
+3. add attendance status popup for in case no blue or red ink
+
+
 ### Current Baseline & Bottleneck
 Processing a single 2-page PDF currently takes ~14 seconds. Most of that time is spent in per-row subprocess overhead rather than PDF rasterization or fuzzy matching:
 
