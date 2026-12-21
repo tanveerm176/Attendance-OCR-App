@@ -8,7 +8,12 @@ from attendance_ocr_app.input_output.exporters.excel_exporter import (
     export_attendance,
     export_audit_attendance,
 )
-from attendance_ocr_app.data_models.attendance_schema import AttendanceBatch, AttendanceRecord, DailyAttendance
+from attendance_ocr_app.data_models.attendance_schema import (
+    AttendanceBatch,
+    AttendanceRecord,
+    DailyAttendance,
+    ProcessingError,
+)
 
 
 def make_record(name, attendance="Present", cleaned=None, matched=None,
@@ -109,14 +114,57 @@ def test_export_attendance_rejects_empty_batch(tmp_path):
         export_attendance(batch, tmp_path / "attendance.xlsx")
 
 
-def test_export_attendance_rejects_missing_sheet_date(tmp_path):
+def test_export_attendance_writes_unknown_date_sheet_when_sheet_date_is_none(tmp_path):
+    output_path = tmp_path / "attendance.xlsx"
+    audit_path = tmp_path / "attendance_audit.xlsx"
     batch = AttendanceBatch(
         source_folder=tmp_path,
         attendance_group=None,
-        attendance_sheets=[DailyAttendance(tmp_path / "sheet.pdf", records=[make_record("A")])],
+        attendance_sheets=[
+            DailyAttendance(tmp_path / "sheet.pdf", records=[make_record("A")]),
+            DailyAttendance(tmp_path / "dated.pdf", datetime(2026, 10, 2), records=[make_record("B")]),
+        ],
     )
-    with pytest.raises(ValueError, match="without a date"):
-        export_attendance(batch, tmp_path / "attendance.xlsx")
+
+    export_attendance(batch, output_path)
+    export_audit_attendance(batch, audit_path)
+
+    workbook = load_workbook(output_path, data_only=False)
+    assert workbook.sheetnames == ["10-02-2026", "Unknown Date"]
+    assert workbook["Unknown Date"]["B2"].value == "A"
+
+    audit_workbook = load_workbook(audit_path, data_only=False)
+    assert audit_workbook.sheetnames == ["All Dates"]
+    assert audit_workbook["All Dates"]["B2"].value == "B"
+    assert audit_workbook["All Dates"]["B3"].value == "A"
+
+
+def test_export_writes_errors_sheet_when_batch_has_errors(tmp_path):
+    output_path = tmp_path / "attendance.xlsx"
+    audit_path = tmp_path / "attendance_audit.xlsx"
+    batch = AttendanceBatch(
+        source_folder=tmp_path,
+        attendance_group=None,
+        attendance_sheets=[
+            DailyAttendance(tmp_path / "good.pdf", datetime(2026, 10, 2), records=[make_record("A")]),
+        ],
+        errors=[
+            ProcessingError(source_pdf=tmp_path / "bad.pdf", page_index=0, error="No table found"),
+            ProcessingError(source_pdf=tmp_path / "corrupt.pdf", page_index=None, error="Cannot open PDF"),
+        ],
+    )
+
+    export_attendance(batch, output_path)
+    export_audit_attendance(batch, audit_path)
+
+    for path in (output_path, audit_path):
+        workbook = load_workbook(path)
+        assert "Errors" in workbook.sheetnames
+        assert list(workbook["Errors"].values) == [
+            ("Source PDF", "Page", "Error"),
+            ("bad.pdf", "Page 1", "No table found"),
+            ("corrupt.pdf", "Entire PDF", "Cannot open PDF"),
+        ]
 
 
 def test_export_audit_attendance_concatenates_all_dates_into_single_sheet(tmp_path):

@@ -22,7 +22,24 @@ from attendance_ocr_app.ocr_core.config import PipelineConfig
 load_dotenv()
 
 from attendance_ocr_app.ocr_core.pipeline import OCRPipeline
-from attendance_ocr_app.data_models.attendance_schema import AttendanceBatch
+from attendance_ocr_app.data_models.attendance_schema import (
+    AttendanceBatch,
+    ProcessingError,
+)
+
+
+def _format_error_summary(errors: list[ProcessingError]) -> str:
+    """Format skipped PDFs and pages into a readable multi-line summary."""
+    lines = [f"Skipped {len(errors)} item(s) due to errors:"]
+    for err in errors:
+        # Convert 0-based page_index to 1-based for end-user readability.
+        location = (
+            f"page {err.page_index + 1}"
+            if err.page_index is not None
+            else "entire PDF"
+        )
+        lines.append(f"  - {err.source_pdf.name} ({location}): {err.error}")
+    return "\n".join(lines)
 
 
 def _source_pdf_path(
@@ -97,7 +114,27 @@ def process_pdf_folder(
     for pdf_path in pdf_paths:
         print(f"Processing {pdf_path.name}...")
 
-        daily_attendance = pipeline.run(pdf_path)
+        try:
+            daily_attendance = pipeline.run(pdf_path)
+        except Exception as exc:
+            # If the PDF itself cannot be opened or raises outside per-page
+            # handling, record it as a PDF-level error and continue the batch.
+            print(f"Error processing {pdf_path.name}: {exc}")
+            attendance_batch.errors.append(
+                ProcessingError(
+                    source_pdf=pdf_path,
+                    page_index=None,
+                    error=str(exc),
+                )
+            )
+            continue
+
+        # Collect any per-page errors recorded inside pipeline.run().
+        attendance_batch.errors.extend(daily_attendance.errors)
+
+        # Skip adding an empty DailyAttendance sheet if every page failed.
+        if not daily_attendance.records:
+            continue
 
         # Image crops are only for interactive review, not for the workbook.
         # Replace any pipeline-provided path with the path chosen for this run.
@@ -120,7 +157,7 @@ def run_batch(
     *,
     roster_path: Path | None = None,
     source_path_root: str | None = None,
-) -> Path:
+) -> Path | None:
     """Configure the OCR pipeline, process the input folder, and export Excel.
 
     Args:
@@ -146,12 +183,20 @@ def run_batch(
         source_path_root=source_path_root,
     )
 
-    output_path = build_excel_output(input_dir)
-    audit_output_path = build_audit_excel_output(output_path)
-    export_attendance(attendance_batch, output_path)
-    export_audit_attendance(attendance_batch, audit_output_path)
     record_count = sum(len(sheet.records) for sheet in attendance_batch.attendance_sheets)
-    print(f"Done - {record_count} rows written to {output_path} and {audit_output_path}")
+    output_path: Path | None = None
+    if record_count > 0:
+        output_path = build_excel_output(input_dir)
+        audit_output_path = build_audit_excel_output(output_path)
+        export_attendance(attendance_batch, output_path)
+        export_audit_attendance(attendance_batch, audit_output_path)
+        print(f"Done - {record_count} rows written to {output_path} and {audit_output_path}")
+    else:
+        print("No attendance records were extracted; skipping Excel export.")
+
+    if attendance_batch.errors:
+        print(_format_error_summary(attendance_batch.errors))
+
     return output_path
 
 

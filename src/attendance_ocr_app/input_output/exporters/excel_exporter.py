@@ -71,11 +71,42 @@ def _build_attendance_dataframe(attendance_batch: AttendanceBatch) -> pd.DataFra
         output_columns[SOURCE_PDF_PATH_COLUMN] = SOURCE_PDF_PATH_HEADER
 
     attendance = df[list(output_columns)].rename(columns=output_columns).copy()
-    attendance["Date"] = pd.to_datetime(attendance["Date"], errors="raise").dt.normalize()
-    if attendance["Date"].isna().any():
-        raise ValueError("Attendance data contains rows without a date")
+    # Use errors="coerce" so sheets whose date could not be detected (e.g., page 1
+    # failed) become NaT instead of raising and aborting export for valid sheets.
+    attendance["Date"] = pd.to_datetime(attendance["Date"], errors="coerce").dt.normalize()
 
     return attendance
+
+
+def _write_errors_worksheet(
+    writer: pd.ExcelWriter,
+    attendance_batch: AttendanceBatch,
+) -> None:
+    """Append an 'Errors' worksheet when any pages or PDFs were skipped.
+
+    If ``attendance_batch.errors`` is empty, no worksheet is added so normal
+    runs keep the exact same workbook structure.
+    """
+    if not attendance_batch.errors:
+        return
+
+    errors_df = pd.DataFrame(
+        [
+            {
+                "Source PDF": error.source_pdf.name,
+                # Display 1-based page numbers for human readers; None means the
+                # entire PDF failed before individual pages could be processed.
+                "Page": (
+                    f"Page {error.page_index + 1}"
+                    if error.page_index is not None
+                    else "Entire PDF"
+                ),
+                "Error": error.error,
+            }
+            for error in attendance_batch.errors
+        ]
+    )
+    errors_df.to_excel(writer, sheet_name="Errors", index=False)
 
 
 def _write_attendance_worksheet(
@@ -110,9 +141,15 @@ def export_attendance(attendance_batch: AttendanceBatch, output_path: Path) -> N
         date_format="MM/DD/YYYY",
         datetime_format="MM/DD/YYYY",
     ) as writer:
-        for sheet_date, date_df in attendance.groupby("Date", sort=True):
+        # dropna=False ensures rows with a missing date (NaT) are grouped
+        # together into an "Unknown Date" tab rather than being silently dropped.
+        for sheet_date, date_df in attendance.groupby("Date", sort=True, dropna=False):
             # Excel worksheet names cannot contain "/", so use hyphens here.
-            sheet_name = sheet_date.strftime("%m-%d-%Y")
+            sheet_name = (
+                "Unknown Date"
+                if pd.isna(sheet_date)
+                else sheet_date.strftime("%m-%d-%Y")
+            )
             _write_attendance_worksheet(writer, sheet_name, date_df)
 
         worksheets = list(writer.sheets.values())
@@ -128,11 +165,13 @@ def export_attendance(attendance_batch: AttendanceBatch, output_path: Path) -> N
             for worksheet in worksheets:
                 worksheet.column_dimensions[column_letter].width = shared_width
 
+        _write_errors_worksheet(writer, attendance_batch)
+
 
 def export_audit_attendance(attendance_batch: AttendanceBatch, output_path: Path) -> None:
     """Export all attendance records concatenated into a single audit worksheet."""
     attendance = _build_attendance_dataframe(attendance_batch)
-    sorted_attendance = attendance.sort_values("Date", kind="mergesort")
+    sorted_attendance = attendance.sort_values("Date", kind="mergesort", na_position="last")
 
     with pd.ExcelWriter(
         output_path,
@@ -141,6 +180,7 @@ def export_audit_attendance(attendance_batch: AttendanceBatch, output_path: Path
         datetime_format="MM/DD/YYYY",
     ) as writer:
         _write_attendance_worksheet(writer, "All Dates", sorted_attendance)
+        _write_errors_worksheet(writer, attendance_batch)
 
 
 def _merge_source_pdf_paths(worksheet: Worksheet) -> None:

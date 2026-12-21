@@ -24,7 +24,11 @@ from attendance_ocr_app.input_output.exporters.output_paths import (
     build_excel_output,
 )
 from attendance_ocr_app.user_interface.gui.manual_review import review_flagged_records
-from attendance_ocr_app.data_models.attendance_schema import AttendanceBatch, DailyAttendance
+from attendance_ocr_app.data_models.attendance_schema import (
+    AttendanceBatch,
+    DailyAttendance,
+    ProcessingError,
+)
 
 _package_root = Path(__file__).resolve().parents[1]
 if _package_root.name == "src":
@@ -95,8 +99,27 @@ def process_pdf_folder(folder_path: Path, pipeline: OCRPipeline,
     
     for pdf_path in pdf_paths:
         print(f"Processing {pdf_path.name}...")
-        daily_attendance = pipeline.run(pdf_path)
-        
+        try:
+            daily_attendance = pipeline.run(pdf_path)
+        except Exception as exc:
+            # Record PDF-level failures (e.g., corrupt file) so remaining PDFs
+            # in the folder still get processed and exported.
+            print(f"Error processing {pdf_path.name}: {exc}")
+            attendance_batch.errors.append(
+                ProcessingError(
+                    source_pdf=pdf_path,
+                    page_index=None,
+                    error=str(exc),
+                )
+            )
+            continue
+
+        # Aggregate any per-page errors from this PDF into the batch summary.
+        attendance_batch.errors.extend(daily_attendance.errors)
+
+        # Don't open the manual review UI or add an empty sheet if all pages failed.
+        if not daily_attendance.records:
+            continue
 
         # Review this PDF before moving on: the pipeline attaches each name crop
         # to its row, and the callback displays flagged rows for roster selection.
@@ -107,6 +130,36 @@ def process_pdf_folder(folder_path: Path, pipeline: OCRPipeline,
         attendance_batch.attendance_sheets.append(daily_attendance)
 
     return attendance_batch
+
+
+def _format_error_summary(errors: list[ProcessingError]) -> str:
+    """Format skipped PDFs and pages into a readable multi-line summary."""
+    lines = [f"Skipped {len(errors)} item(s) due to errors:"]
+    for err in errors:
+        # Convert 0-based page_index to 1-based for end-user readability.
+        location = (
+            f"page {err.page_index + 1}"
+            if err.page_index is not None
+            else "entire PDF"
+        )
+        lines.append(f"  - {err.source_pdf.name} ({location}): {err.error}")
+    return "\n".join(lines)
+
+
+def _show_error_warning(summary: str) -> None:
+    """Display a Tkinter warning dialog summarizing skipped pages or PDFs."""
+    # Create a temporary hidden root window because the folder-picker root was
+    # already destroyed before OCR started.
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        messagebox.showwarning(
+            title="Completed with Errors",
+            message=summary,
+            parent=root,
+        )
+    finally:
+        root.destroy()
 
 
 def main():
@@ -130,13 +183,20 @@ def main():
         review_callback=lambda attendance: review_flagged_records(attendance, roster)
     )
 
-    output_path = build_excel_output(attendance_batch.source_folder)
-    audit_output_path = build_audit_excel_output(output_path)
-    export_attendance(attendance_batch, output_path)
-    export_audit_attendance(attendance_batch, audit_output_path)
+    record_count = sum(len(sheet.records) for sheet in attendance_batch.attendance_sheets)
+    if record_count > 0:
+        output_path = build_excel_output(attendance_batch.source_folder)
+        audit_output_path = build_audit_excel_output(output_path)
+        export_attendance(attendance_batch, output_path)
+        export_audit_attendance(attendance_batch, audit_output_path)
+    else:
+        print("No attendance records were extracted; skipping Excel export.")
 
+    if attendance_batch.errors:
+        summary = _format_error_summary(attendance_batch.errors)
+        print(summary)
+        _show_error_warning(summary)
 
-    # print(f"Done - {len(df)} rows written to {output_path}")
     # End the timer
     end_time = time.perf_counter()
 

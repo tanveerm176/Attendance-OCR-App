@@ -70,3 +70,61 @@ def test_record_equality_does_not_compare_numpy_crops():
     right = AttendanceRecord(**fields, review_crop=np.zeros((2, 2)))
 
     assert left == right
+
+
+def test_pipeline_continues_when_one_page_fails(monkeypatch):
+    bad_page = np.full((600, 300, 3), 255, dtype=np.uint8)
+    good_page = np.full((600, 300, 3), 255, dtype=np.uint8)
+    monkeypatch.setattr(
+        pipeline_module.render, "pdf_to_image", lambda _path: iter([bad_page, good_page])
+    )
+    monkeypatch.setattr(pipeline_module.deskew, "get_skew_angle", lambda _image: 0.0)
+
+    vertical_calls = iter([
+        [60],  # too few lines -> TableDetectionError on page 0
+        [60, 90, 140, 170, 200, 250],
+    ])
+    monkeypatch.setattr(
+        pipeline_module.table_detection,
+        "get_vertical_line_positions",
+        lambda _image: next(vertical_calls),
+    )
+    monkeypatch.setattr(
+        pipeline_module.table_detection,
+        "get_horizontal_line_positions",
+        lambda _image: [410, 440, 470, 500, 530, 570],
+    )
+    monkeypatch.setattr(
+        pipeline_module.table_detection,
+        "split_student_rows_and_handwritten_region",
+        lambda _lines, _height: ([(470, 500)], (530, 570)),
+    )
+    monkeypatch.setattr(
+        pipeline_module.date_detection,
+        "detect_sheet_date",
+        lambda *_args: datetime(2026, 10, 21),
+    )
+    monkeypatch.setattr(
+        pipeline_module.text_extraction, "remove_red_strikethrough", lambda crop: crop
+    )
+    monkeypatch.setattr(
+        pipeline_module.text_extraction, "tesseract_ocr", lambda _crop: "Student A"
+    )
+    monkeypatch.setattr(
+        pipeline_module.attendance_classification, "classify_attendance", lambda _crop: "Present"
+    )
+    monkeypatch.setattr(
+        pipeline_module.text_extraction, "detect_handwritten_names", lambda _crop: False
+    )
+
+    pipeline = OCRPipeline(PipelineConfig(roster=["Student A"]))
+    result = pipeline.run(Path("mixed.pdf"))
+
+    assert result.sheet_date == datetime(2026, 10, 21)
+    assert len(result.records) == 1
+    assert result.records[0].page_index == 1
+    assert result.records[0].matched_name == "Student A"
+    assert len(result.errors) == 1
+    assert result.errors[0].source_pdf == Path("mixed.pdf")
+    assert result.errors[0].page_index == 0
+    assert "vertical lines" in result.errors[0].error

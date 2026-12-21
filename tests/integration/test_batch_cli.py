@@ -8,7 +8,12 @@ from openpyxl import load_workbook
 from attendance_ocr_app.input_output.exporters.excel_exporter import export_attendance
 from attendance_ocr_app import batch as batch_cli
 from attendance_ocr_app.batch import process_pdf_folder
-from attendance_ocr_app.data_models.attendance_schema import AttendanceBatch, AttendanceRecord, DailyAttendance
+from attendance_ocr_app.data_models.attendance_schema import (
+    AttendanceBatch,
+    AttendanceRecord,
+    DailyAttendance,
+    ProcessingError,
+)
 
 
 def make_record(name, attendance="Present"):
@@ -230,3 +235,65 @@ def test_batch_cli_rejects_output_path_override(tmp_path, monkeypatch):
         )
 
     assert error.value.code == 2
+
+
+def test_batch_continues_when_one_pdf_fails(tmp_path):
+    (tmp_path / "a_bad.pdf").touch()
+    (tmp_path / "b_good.pdf").touch()
+    (tmp_path / "c_partial.pdf").touch()
+
+    class MixedPipeline:
+        def run(self, pdf_path: Path) -> DailyAttendance:
+            if pdf_path.name == "a_bad.pdf":
+                raise RuntimeError("Corrupt PDF")
+            if pdf_path.name == "c_partial.pdf":
+                return DailyAttendance(
+                    source_pdf=pdf_path,
+                    sheet_date=datetime(2026, 10, 21),
+                    records=[make_record("Partial Student")],
+                    errors=[ProcessingError(source_pdf=pdf_path, page_index=0, error="Bad page 1")],
+                )
+            return FakePipeline().run(pdf_path)
+
+    batch = process_pdf_folder(tmp_path, MixedPipeline())
+
+    assert [sheet.source_pdf.name for sheet in batch.attendance_sheets] == [
+        "b_good.pdf",
+        "c_partial.pdf",
+    ]
+    assert len(batch.errors) == 2
+    assert batch.errors[0] == ProcessingError(
+        source_pdf=tmp_path / "a_bad.pdf",
+        page_index=None,
+        error="Corrupt PDF",
+    )
+    assert batch.errors[1] == ProcessingError(
+        source_pdf=tmp_path / "c_partial.pdf",
+        page_index=0,
+        error="Bad page 1",
+    )
+
+
+def test_run_batch_skips_export_when_all_pdfs_fail(tmp_path, monkeypatch, capsys):
+    input_dir = tmp_path / "SONYC1"
+    input_dir.mkdir()
+    (input_dir / "bad.pdf").touch()
+
+    class FailingPipeline:
+        def run(self, pdf_path: Path) -> DailyAttendance:
+            raise RuntimeError("Corrupt PDF")
+
+    monkeypatch.setattr(batch_cli, "build_roster", lambda **kwargs: ["Student"])
+    monkeypatch.setattr(batch_cli, "OCRPipeline", lambda config: FailingPipeline())
+    monkeypatch.setattr(
+        batch_cli,
+        "export_attendance",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("export_attendance should not be called")),
+    )
+
+    result = batch_cli.run_batch(input_dir)
+
+    assert result is None
+    captured = capsys.readouterr()
+    assert "No attendance records were extracted" in captured.out
+    assert "bad.pdf (entire PDF): Corrupt PDF" in captured.out

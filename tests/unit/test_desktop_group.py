@@ -1,7 +1,12 @@
 from pathlib import Path
 
 from attendance_ocr_app import desktop
-from attendance_ocr_app.data_models.attendance_schema import AttendanceBatch
+from attendance_ocr_app.data_models.attendance_schema import (
+    AttendanceBatch,
+    AttendanceRecord,
+    DailyAttendance,
+    ProcessingError,
+)
 
 
 def test_desktop_loads_roster_for_selected_folder(tmp_path, monkeypatch):
@@ -11,6 +16,23 @@ def test_desktop_loads_roster_for_selected_folder(tmp_path, monkeypatch):
     batch = AttendanceBatch(
         source_folder=selected_folder,
         attendance_group=None,
+        attendance_sheets=[
+            DailyAttendance(
+                source_pdf=selected_folder / "sheet.pdf",
+                records=[
+                    AttendanceRecord(
+                        page_index=0,
+                        record_index=1,
+                        ocr_name="Student",
+                        cleaned_name="Student",
+                        matched_name="Student",
+                        match_score=100.0,
+                        match_flag="Strong Match",
+                        attendance_status="Present",
+                    )
+                ],
+            )
+        ],
     )
 
     monkeypatch.setattr(
@@ -155,3 +177,89 @@ def test_desktop_main_exits_gracefully_when_no_folder_selected(monkeypatch, caps
 
     captured = capsys.readouterr()
     assert "No folder selected" in captured.out
+
+
+def test_desktop_continues_when_one_pdf_fails(tmp_path):
+    (tmp_path / "a_bad.pdf").touch()
+    (tmp_path / "b_empty.pdf").touch()
+    (tmp_path / "c_good.pdf").touch()
+    reviewed = []
+
+    class MixedPipeline:
+        def run(self, pdf_path: Path) -> DailyAttendance:
+            if pdf_path.name == "a_bad.pdf":
+                raise RuntimeError("Corrupt PDF")
+            if pdf_path.name == "b_empty.pdf":
+                return DailyAttendance(
+                    source_pdf=pdf_path,
+                    errors=[ProcessingError(source_pdf=pdf_path, page_index=0, error="Bad page")],
+                )
+            return DailyAttendance(
+                source_pdf=pdf_path,
+                records=[
+                    AttendanceRecord(
+                        page_index=0,
+                        record_index=1,
+                        ocr_name="Student",
+                        cleaned_name="Student",
+                        matched_name="Student",
+                        match_score=100.0,
+                        match_flag="Strong Match",
+                        attendance_status="Present",
+                    )
+                ],
+            )
+
+    batch = desktop.process_pdf_folder(
+        tmp_path,
+        MixedPipeline(),
+        review_callback=lambda sheet: reviewed.append(sheet.source_pdf.name),
+    )
+
+    assert [sheet.source_pdf.name for sheet in batch.attendance_sheets] == ["c_good.pdf"]
+    assert reviewed == ["c_good.pdf"]
+    assert len(batch.errors) == 2
+
+
+def test_desktop_main_shows_warning_when_batch_has_errors(tmp_path, monkeypatch, capsys):
+    selected_folder = tmp_path / "SONYC2"
+    selected_folder.mkdir()
+    warning_calls = []
+
+    class FakeRoot:
+        def withdraw(self):
+            pass
+
+        def destroy(self):
+            pass
+
+    batch = AttendanceBatch(
+        source_folder=selected_folder,
+        attendance_group=None,
+        errors=[
+            ProcessingError(
+                source_pdf=selected_folder / "bad.pdf",
+                page_index=0,
+                error="TableDetectionError",
+            )
+        ],
+    )
+
+    monkeypatch.setattr(desktop, "prompt_for_pdf_folder", lambda: selected_folder)
+    monkeypatch.setattr(desktop, "build_roster", lambda **kwargs: ["Student"])
+    monkeypatch.setattr(desktop, "OCRPipeline", lambda config: object())
+    monkeypatch.setattr(desktop, "process_pdf_folder", lambda *_args, **_kwargs: batch)
+    monkeypatch.setattr(desktop.tk, "Tk", FakeRoot)
+    monkeypatch.setattr(
+        desktop.messagebox,
+        "showwarning",
+        lambda **kwargs: warning_calls.append(kwargs),
+    )
+
+    desktop.main()
+
+    captured = capsys.readouterr()
+    assert "bad.pdf (page 1): TableDetectionError" in captured.out
+    assert len(warning_calls) == 1
+    assert warning_calls[0]["title"] == "Completed with Errors"
+    assert "bad.pdf (page 1): TableDetectionError" in warning_calls[0]["message"]

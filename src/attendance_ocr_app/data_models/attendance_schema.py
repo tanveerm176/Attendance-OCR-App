@@ -26,15 +26,38 @@ class AttendanceRecord:
         return self.match_flag in REVIEW_FLAGS and self.reviewed == False
 
 @dataclass
+class ProcessingError:
+    """Record a non-fatal failure encountered while processing a PDF or page.
+
+    Attributes:
+        source_pdf: Path to the PDF file where the error occurred.
+        page_index: Zero-based page index if a single page failed, or ``None``
+            if the entire PDF failed to open or run.
+        error: Human-readable description of the exception that was caught.
+    """
+
+    source_pdf: Path
+    page_index: int | None
+    error: str
+
+@dataclass
 class DailyAttendance:
+    """All extracted attendance records and metadata for a single PDF."""
+
     source_pdf: Path
     sheet_date: datetime | None = None
     # Path written to Excel hyperlinks (e.g. a host path when running Docker)
     source_pdf_display_path: str | None = None
     records: list[AttendanceRecord] = field(default_factory=list)
+    # Per-page errors caught while processing this PDF so partial results are kept.
+    errors: list[ProcessingError] = field(default_factory=list)
 
 @dataclass
 class AttendanceBatch:
+    """Combined attendance results and errors for an entire folder of PDFs."""
+
     source_folder: Path
     attendance_group: str | None 
     attendance_sheets: list[DailyAttendance] = field(default_factory=list)
+    # Aggregated per-page and per-PDF errors across all PDFs in the folder.
+    errors: list[ProcessingError] = field(default_factory=list)

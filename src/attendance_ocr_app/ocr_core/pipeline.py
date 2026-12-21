@@ -12,7 +12,12 @@ from attendance_ocr_app.ocr_core.constants import WRITTEN_NAME_MARKER, NEED_MANU
 from attendance_ocr_app.ocr_core.exceptions import TableDetectionError
 import matplotlib.pyplot as plt
 import matplotlib.image as mpimg
-from attendance_ocr_app.data_models.attendance_schema import DailyAttendance, AttendanceRecord
+import numpy as np
+from attendance_ocr_app.data_models.attendance_schema import (
+    AttendanceRecord,
+    DailyAttendance,
+    ProcessingError,
+)
 from attendance_ocr_app.ocr_core.constants import REVIEW_FLAGS
 
 
@@ -36,233 +41,226 @@ class OCRPipeline:
 
         Returns:
             A ``DailyAttendance`` instance containing the extracted records,
-            any detected sheet date, and the source PDF.
-
-        Raises:
-            TableDetectionError: If the table does not have enough detected
-                boundaries to identify the configured columns or rows.
-            ValueError: If attendance classification 
-                returns an unsupported status.
+            any detected sheet date, the source PDF, and any per-page errors
+            that were caught and skipped.
         """
         cfg = self.config
         daily_attendance = DailyAttendance(source_pdf=pdf_path)
 
         # --- Stage 0: PDF Ingestion -> Iterator[RGB Images] ---
+        # pdf_to_image yields one page at a time so we don't hold the entire
+        # PDF in memory at once. If opening the PDF itself fails, the error
+        # propagates to the caller (process_pdf_folder) as a PDF-level failure.
         image_list = render.pdf_to_image(pdf_path)
 
-        # ocr_names = []
-        # attendance_statuses = []
-        # review_crops = []
-
         for img_index, img_rgb in enumerate(image_list):
-
-            # --- Stage 1: Convert to Grayscale ---
-            img_gray = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2GRAY)
-
-            # --- Stage 1.25: Correct PDF Orientation ---
-            # img_gray = rotate.correct_orientation(img_gray)
-            # img_rgb = rotate.correct_orientation(img_rgb)
-
-            # --- Stage 1.5: PDF Deskew ---
-            img_skew_angle = deskew.get_skew_angle(img_gray)
-
-            if img_skew_angle != 0.0:
-                img_gray = deskew.correct_skew(img_gray, img_skew_angle)
-                img_rgb = deskew.correct_skew(img_rgb, img_skew_angle)
-
-            # --- Stage 2: Vertical Line Detection ---
-            vertical_lines = table_detection.get_vertical_line_positions(img_gray)
-
-            if len(vertical_lines) <= cfg.img_crop_end:
-                raise TableDetectionError(
-                    f"Expected at least {cfg.img_crop_end + 1} vertical lines,"
-                    f"found {len(vertical_lines)}"
+            try:
+                # Process each page into temporary lists first so that if an
+                # exception happens midway through a page, partial/incomplete
+                # rows from that broken page are not added to daily_attendance.
+                page_records, page_date = self._process_page(img_index, img_rgb)
+            except Exception as exc:
+                # Catch any page-level failure (e.g., missing table lines,
+                # unparseable date, OpenCV error) so one bad page does not
+                # crash the rest of the PDF or lose earlier pages.
+                print(
+                    f"Skipping page {img_index + 1} of {pdf_path.name}: {exc}"
                 )
-            
-            # --- Stage 3: Crop Image Vertically to Table Region ---
-            if vertical_lines[0] < 50:
-                vertical_lines = vertical_lines[1:]
-
-            table_x_start = vertical_lines[cfg.img_crop_start]
-            table_x_end = vertical_lines[cfg.img_crop_end]
-
-            table_img_rgb = cropping.vertical_img_crop(img_rgb, table_x_start, table_x_end)
-            table_img_gray = cv2.cvtColor(table_img_rgb, cv2.COLOR_RGB2GRAY)
-
-            # --- Stage 4: Horizontal Line Detection ---
-            horizontal_lines = table_detection.get_horizontal_line_positions(table_img_gray)
-            print(f'Original Horizontal Lines: {horizontal_lines}')
-            if len(horizontal_lines) < 2:
-                raise TableDetectionError(
-                    f"Expected at least 2 horizontal lines to establish one table row,"
-                    f"found {len(horizontal_lines)}"
-                    # cv2.imwrite("reporting/debug_table_crop.png", cv2.cvtColor(table_img_rgb, cv2.COLOR_RGB2BGR))
+                daily_attendance.errors.append(
+                    ProcessingError(
+                        source_pdf=pdf_path,
+                        page_index=img_index,
+                        error=str(exc),
+                    )
                 )
+                continue
 
-            # ---- Skip Header if not Main Page, splice horizontal_lines[] ---
-            
-            if horizontal_lines[0] < 5:
-                print('horizontal_lines[0] < 5')
-                horizontal_lines = horizontal_lines[1:]
-                print(f'After Change Horizontal Lines: {horizontal_lines}')
-
-            page_header = cropping.horizontal_img_crop(table_img_gray, 0, horizontal_lines[0])
-            print(f'Page Header Height: {page_header.shape[0]}')
-
-            # cv2.imwrite("page_header.png", page_header)
-            if page_header.shape[0] >= 400:
-                daily_attendance.sheet_date = date_detection.detect_sheet_date(table_img_gray, horizontal_lines, vertical_lines)
-                print(f'{daily_attendance.sheet_date}')
-                print(f'On Main Page, Header Skipped by {cfg.skip_header_start_row} lines')
-                horizontal_lines = horizontal_lines[cfg.skip_header_start_row:]   
-                print(f'After Header Skipped {horizontal_lines}')
-
-            else: print('Not on Main Page')
-
-            # --- Stage 5: Iterate over Table Rows, Extract Name, Classify Attendance
-            # x-coordinates rebased against table_img_rgb's shifted origin
-            # (table_x_start subtracted, since vertical_lines was detected on
-            # the *original* full-page image, not the cropped table).
-            name_x_start = vertical_lines[cfg.name_col_start] - table_x_start
-            name_x_end = vertical_lines[cfg.name_col_end] - table_x_start
-
-            attendance_x_start = vertical_lines[cfg.attendance_col_start] - table_x_start
-            attendance_x_end = vertical_lines[cfg.attendance_col_end] - table_x_start
-
-            # --------------- DEBUG IMAGE GENERATION -------------------------------
-            # debug_name_crop_raw = table_img_rgb[horizontal_lines[3]:horizontal_lines[4], name_x_start+2:name_x_end-10]
-            # debug_name_crop_raw = cv2.cvtColor(debug_name_crop_raw, cv2.COLOR_RGB2GRAY)
-            # cv2.imwrite("./output/debug_images/debug_name_crop_raw.png", debug_name_crop_raw)
-
-            # debug_name_crop_binary = ocr.preprocess_for_ocr(debug_name_crop_raw)
-            # cv2.imwrite("./output/debug_images/debug_name_crop_binary.png", debug_name_crop_binary)
-            # # --------------- DEBUG IMAGE GENERATION -------------------------------
-
-            # # --------------- SIGNATURE IMAGE GENERATION -------------------------------
-            # debug_signature_crop = table_img_rgb[horizontal_lines[12]:horizontal_lines[13], attendance_x_start:attendance_x_end]
-            # cv2.imwrite("./output/debug_images/debug_signature_crop.png", cv2.cvtColor(debug_signature_crop, cv2.COLOR_BGR2RGB))
-            # # --------------- SIGNATURE IMAGE GENERATION -------------------------------
-
-            # print(f"Name Extracted: {ocr.tesseract_ocr(debug_name_crop_raw)}")
-
-            student_rows, handwritten_bounds = (
-                table_detection.split_student_rows_and_handwritten_region(
-                    horizontal_lines, table_img_rgb.shape[0]
-                )
-            )
-
-            student_index = 1
-            # Process only intervals consistent with the typical student-row height.
-            for row_top_line, row_bottom_line in student_rows:
+            # Only update the sheet date and commit records after the entire
+            # page succeeds cleanly.
+            if page_date is not None:
+                daily_attendance.sheet_date = page_date
+            daily_attendance.records.extend(page_records)
                 
-
-                table_row_rgb = cropping.horizontal_img_crop(table_img_rgb, row_top_line, row_bottom_line)
-                
-                # Name sub-crop -> grayscale (tesseract_ocr requires Grayscale Img input)
-                name_crop_rgb = cropping.vertical_img_crop(table_row_rgb, name_x_start+1, name_x_end-10)
-                name_crop_rgb = text_extraction.remove_red_strikethrough(name_crop_rgb)
-                name_crop_gray = cv2.cvtColor(name_crop_rgb, cv2.COLOR_RGB2GRAY)
-                # review_crops.append(name_crop_gray.copy())
-                ocr_name = text_extraction.tesseract_ocr(name_crop_gray)
-
-                # Attendance sub-crop -> stays RGB for color classification
-                attendance_crop_rgb = cropping.vertical_img_crop(table_row_rgb, attendance_x_start, attendance_x_end)
-                attendance_status = attendance_classification.classify_attendance(attendance_crop_rgb)
-
-                # Pass each OCR Name for Fuzzy-Matching and Flagging 
-                clean_name, match_name, match_score, match_flag = name_matching.match_name(ocr_name, attendance_status, 
-                                          cfg.roster, cfg.fuzzy_match_threshold, cfg.low_match_floor)
-
-                # Verify attendance_status is one of the Lieterals
-                if attendance_status not in ('Present', 'Absent', 'EMPTY CELL'):
-                    raise ValueError(f'Invalid attendance status:{attendance_status}')
-
-                # Init an AttendanceRecord instance for each name, store crops only when name is flagged
-                attendance_record = AttendanceRecord(
-                    record_index = student_index,
-                    page_index = img_index,
-                    ocr_name = ocr_name,
-                    cleaned_name = clean_name,
-                    matched_name = match_name,
-                    match_score = match_score,
-                    match_flag = match_flag,
-                    attendance_status = attendance_status,
-                    review_crop = name_crop_gray.copy() if match_flag in REVIEW_FLAGS else None
-                )
-
-                # Append each Attendance Record to each Daily Attendance instance
-                daily_attendance.records.append(attendance_record)
-                # ocr_names.append(ocr_name)
-                # attendance_statuses.append(attendance_status)
-                student_index += 1
-
-            # ---- Detect Handwritten Names at Bottom of Sheet if any ----
-            written_start, written_end = handwritten_bounds
-            written_section = cropping.horizontal_img_crop(
-                table_img_rgb, written_start, written_end
-            )
-            # cv2.imwrite("./output/debug_images/debug_written_section.png", written_section)
-
-            # Initialize written review crop to None to prevent it being unbound
-            written_review_crop = None
-            if written_section.size:
-                written_names = cropping.vertical_img_crop(
-                    written_section, name_x_start, name_x_end
-                )
-                written_review_crop = written_names.copy()
-                written_names_gray = cv2.cvtColor(
-                    written_names, cv2.COLOR_RGB2GRAY
-                )
-                written_flag = text_extraction.detect_handwritten_names(written_names_gray)
-            else:
-                written_flag = False
-
-            if written_flag:
-                written_attendance_record = AttendanceRecord(
-                 page_index = img_index,
-                 record_index = student_index,
-                 ocr_name = WRITTEN_NAME_MARKER,
-                 cleaned_name = WRITTEN_NAME_MARKER,
-                 matched_name = None,
-                 match_score = 0.0,
-                 match_flag = NEED_MANUAL_ENTRY_FLAG,
-                 attendance_status = 'Present',
-                 review_crop = written_review_crop,
-                 is_handwritten = True)
-                
-                daily_attendance.records.append(written_attendance_record)
-
-                # ocr_names.append(WRITTEN_NAME_MARKER)
-                # attendance_statuses.append('Present')
-                # review_crops.append(written_review_crop)
-
-            print('Processed one sheet\n')
-                
-        # # --- Stage 6: Assemble Raw Dataframe ---
-        # attendance_df = pd.DataFrame({
-        #     'ocr_raw': ocr_names,
-        #     'attendance': attendance_statuses,
-        #     '_review_crop': review_crops,
-        # })
-
-        # # if written_flag:
-        # #     manual_entry = pd.DataFrame([{'ocr_raw': 'WRITTEN NAME DETECTED', 'attendance': 'Present'}])
-        # #     attendance_df = pd.concat([attendance_df, manual_entry], ignore_index=True)
-
-        # # --- Stage 7: Reconciliation (clean + fuzzy_match + flag)
-        # print(f"Reconciling {len(attendance_df)} extracted records against the roster...")
-        # reconciled_df = reconciliation.fuzzy_match_names(
-        #     attendance_df,
-        #     cfg.roster,
-        #     threshold=cfg.fuzzy_match_threshold,
-        #     low_match_floor=cfg.low_match_floor,
-        # )
-        # crops = attendance_df["_review_crop"].dropna()
-        # print(f"Crop pixel data: {sum(crop.nbytes for crop in crops) / 1024:.1f} KiB")
-        # print("Crop shapes:", [crop.shape for crop in crops])
-        # print("Name reconciliation finished.")
-
-        # # stamp date as the first column
-        # reconciled_df.insert(0,'Date', daily_attendance.sheet_date)
-        
         return daily_attendance
+
+    def _process_page(
+        self,
+        img_index: int,
+        img_rgb: np.ndarray,
+    ) -> tuple[list[AttendanceRecord], object]:
+        """Run deskew, table detection, OCR, and matching on a single page.
+
+        Args:
+            img_index: Zero-based page number within the PDF.
+            img_rgb: Rendered RGB image array for this page.
+
+        Returns:
+            A ``(page_records, page_date)`` tuple where ``page_records`` is the
+            list of extracted ``AttendanceRecord`` objects for this page and
+            ``page_date`` is the detected ``datetime`` if this is a main page
+            with a date header, or ``None`` otherwise.
+
+        Raises:
+            TableDetectionError: If the table does not have enough detected
+                vertical or horizontal lines to locate columns or rows.
+            ValueError: If date parsing fails or attendance classification
+                returns an unsupported status.
+        """
+        cfg = self.config
+        page_records: list[AttendanceRecord] = []
+        page_date = None
+
+        # --- Stage 1: Convert to Grayscale ---
+        img_gray = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2GRAY)
+
+        # --- Stage 1.25: Correct PDF Orientation ---
+        # img_gray = rotate.correct_orientation(img_gray)
+        # img_rgb = rotate.correct_orientation(img_rgb)
+
+        # --- Stage 1.5: PDF Deskew ---
+        img_skew_angle = deskew.get_skew_angle(img_gray)
+
+        if img_skew_angle != 0.0:
+            img_gray = deskew.correct_skew(img_gray, img_skew_angle)
+            img_rgb = deskew.correct_skew(img_rgb, img_skew_angle)
+
+        # --- Stage 2: Vertical Line Detection ---
+        vertical_lines = table_detection.get_vertical_line_positions(img_gray)
+
+        if len(vertical_lines) <= cfg.img_crop_end:
+            raise TableDetectionError(
+                f"Expected at least {cfg.img_crop_end + 1} vertical lines,"
+                f"found {len(vertical_lines)}"
+            )
+        
+        # --- Stage 3: Crop Image Vertically to Table Region ---
+        if vertical_lines[0] < 50:
+            vertical_lines = vertical_lines[1:]
+
+        table_x_start = vertical_lines[cfg.img_crop_start]
+        table_x_end = vertical_lines[cfg.img_crop_end]
+
+        table_img_rgb = cropping.vertical_img_crop(img_rgb, table_x_start, table_x_end)
+        table_img_gray = cv2.cvtColor(table_img_rgb, cv2.COLOR_RGB2GRAY)
+
+        # --- Stage 4: Horizontal Line Detection ---
+        horizontal_lines = table_detection.get_horizontal_line_positions(table_img_gray)
+        print(f'Original Horizontal Lines: {horizontal_lines}')
+        if len(horizontal_lines) < 2:
+            raise TableDetectionError(
+                f"Expected at least 2 horizontal lines to establish one table row,"
+                f"found {len(horizontal_lines)}"
+                # cv2.imwrite("reporting/debug_table_crop.png", cv2.cvtColor(table_img_rgb, cv2.COLOR_RGB2BGR))
+            )
+
+        # ---- Skip Header if not Main Page, splice horizontal_lines[] ---
+        
+        if horizontal_lines[0] < 5:
+            print('horizontal_lines[0] < 5')
+            horizontal_lines = horizontal_lines[1:]
+            print(f'After Change Horizontal Lines: {horizontal_lines}')
+
+        page_header = cropping.horizontal_img_crop(table_img_gray, 0, horizontal_lines[0])
+        print(f'Page Header Height: {page_header.shape[0]}')
+
+        # cv2.imwrite("page_header.png", page_header)
+        if page_header.shape[0] >= 400:
+            page_date = date_detection.detect_sheet_date(table_img_gray, horizontal_lines, vertical_lines)
+            print(f'{page_date}')
+            print(f'On Main Page, Header Skipped by {cfg.skip_header_start_row} lines')
+            horizontal_lines = horizontal_lines[cfg.skip_header_start_row:]   
+            print(f'After Header Skipped {horizontal_lines}')
+
+        else: print('Not on Main Page')
+
+        # --- Stage 5: Iterate over Table Rows, Extract Name, Classify Attendance
+        # x-coordinates rebased against table_img_rgb's shifted origin
+        # (table_x_start subtracted, since vertical_lines was detected on
+        # the *original* full-page image, not the cropped table).
+        name_x_start = vertical_lines[cfg.name_col_start] - table_x_start
+        name_x_end = vertical_lines[cfg.name_col_end] - table_x_start
+
+        attendance_x_start = vertical_lines[cfg.attendance_col_start] - table_x_start
+        attendance_x_end = vertical_lines[cfg.attendance_col_end] - table_x_start
+
+        student_rows, handwritten_bounds = (
+            table_detection.split_student_rows_and_handwritten_region(
+                horizontal_lines, table_img_rgb.shape[0]
+            )
+        )
+
+        student_index = 1
+        # Process only intervals consistent with the typical student-row height.
+        for row_top_line, row_bottom_line in student_rows:
+            table_row_rgb = cropping.horizontal_img_crop(table_img_rgb, row_top_line, row_bottom_line)
+            
+            # Name sub-crop -> grayscale (tesseract_ocr requires Grayscale Img input)
+            name_crop_rgb = cropping.vertical_img_crop(table_row_rgb, name_x_start+1, name_x_end-10)
+            name_crop_rgb = text_extraction.remove_red_strikethrough(name_crop_rgb)
+            name_crop_gray = cv2.cvtColor(name_crop_rgb, cv2.COLOR_RGB2GRAY)
+            ocr_name = text_extraction.tesseract_ocr(name_crop_gray)
+
+            # Attendance sub-crop -> stays RGB for color classification
+            attendance_crop_rgb = cropping.vertical_img_crop(table_row_rgb, attendance_x_start, attendance_x_end)
+            attendance_status = attendance_classification.classify_attendance(attendance_crop_rgb)
+
+            # Pass each OCR Name for Fuzzy-Matching and Flagging 
+            clean_name, match_name, match_score, match_flag = name_matching.match_name(ocr_name, attendance_status, 
+                                      cfg.roster, cfg.fuzzy_match_threshold, cfg.low_match_floor)
+
+            # Verify attendance_status is one of the Lieterals
+            if attendance_status not in ('Present', 'Absent', 'EMPTY CELL'):
+                raise ValueError(f'Invalid attendance status:{attendance_status}')
+
+            # Init an AttendanceRecord instance for each name, store crops only when name is flagged
+            attendance_record = AttendanceRecord(
+                record_index = student_index,
+                page_index = img_index,
+                ocr_name = ocr_name,
+                cleaned_name = clean_name,
+                matched_name = match_name,
+                match_score = match_score,
+                match_flag = match_flag,
+                attendance_status = attendance_status,
+                review_crop = name_crop_gray.copy() if match_flag in REVIEW_FLAGS else None
+            )
+
+            page_records.append(attendance_record)
+            student_index += 1
+
+        # ---- Detect Handwritten Names at Bottom of Sheet if any ----
+        written_start, written_end = handwritten_bounds
+        written_section = cropping.horizontal_img_crop(
+            table_img_rgb, written_start, written_end
+        )
+
+        written_review_crop = None
+        if written_section.size:
+            written_names = cropping.vertical_img_crop(
+                written_section, name_x_start, name_x_end
+            )
+            written_review_crop = written_names.copy()
+            written_names_gray = cv2.cvtColor(
+                written_names, cv2.COLOR_RGB2GRAY
+            )
+            written_flag = text_extraction.detect_handwritten_names(written_names_gray)
+        else:
+            written_flag = False
+
+        if written_flag:
+            written_attendance_record = AttendanceRecord(
+             page_index = img_index,
+             record_index = student_index,
+             ocr_name = WRITTEN_NAME_MARKER,
+             cleaned_name = WRITTEN_NAME_MARKER,
+             matched_name = None,
+             match_score = 0.0,
+             match_flag = NEED_MANUAL_ENTRY_FLAG,
+             attendance_status = 'Present',
+             review_crop = written_review_crop,
+             is_handwritten = True)
+            
+            page_records.append(written_attendance_record)
+
+        print('Processed one sheet\n')
+        return page_records, page_date
