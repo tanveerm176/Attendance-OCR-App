@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable, Sequence
+import logging
 
 import cv2
 import numpy as np
@@ -16,6 +17,8 @@ from attendance_ocr_app.ocr_core.constants import (
     RESOLVED_MANUALLY_FLAG,
     REVIEW_FLAGS,
 )
+
+logger = logging.getLogger(__name__)
 
 # Placeholder text shown in the free-text manual entry box until the operator
 # focuses it and types a real student name.
@@ -571,10 +574,10 @@ def review_flagged_records(daily_attendance: DailyAttendance,
                         if student_record.needs_review]
 
     if not review_records:
-        print("Name reconciliation complete: no records need manual review.")
+        logger.info("Name reconciliation complete: no records need manual review.")
         return None
 
-    print(f"Name reconciliation complete: {len(review_records)} records need review.")
+    logger.info("Name reconciliation complete: %d records need review.", len(review_records))
 
     if dialog is None:
         if not roster:
@@ -610,7 +613,7 @@ def review_flagged_records(daily_attendance: DailyAttendance,
             raise ValueError(f"Missing image crop for OCR review row {record.record_index}")
 
         score = record.match_score
-        print(f"Reviewing record {record.record_index} of {len(review_records)} ({flag}).")
+        logger.debug("Reviewing record %d of %d (%s).", record.record_index, len(review_records), flag)
 
         selection = dialog(
             crop,

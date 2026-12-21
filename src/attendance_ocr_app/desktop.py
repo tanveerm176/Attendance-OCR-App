@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 load_dotenv()  # populates os.environ from .env, before anything else runs
 
 import argparse
+import logging
 import time
 import itertools
 import tkinter as tk
@@ -30,6 +31,9 @@ from attendance_ocr_app.data_models.attendance_schema import (
     DailyAttendance,
     ProcessingError,
 )
+from attendance_ocr_app.utilities.logging_config import configure_logging
+
+logger = logging.getLogger(__name__)
 
 _package_root = Path(__file__).resolve().parents[1]
 if _package_root.name == "src":
@@ -137,13 +141,13 @@ def process_pdf_folder(folder_path: Path, pipeline: OCRPipeline,
                 attendance_group=None)
     
     for pdf_path in pdf_paths:
-        print(f"Processing {pdf_path.name}...")
+        logger.info("Processing %s...", pdf_path.name)
         try:
             daily_attendance = pipeline.run(pdf_path)
         except Exception as exc:
             # Record PDF-level failures (e.g., corrupt file) so remaining PDFs
             # in the folder still get processed and exported.
-            print(f"Error processing {pdf_path.name}: {exc}")
+            logger.exception("Error processing %s: %s", pdf_path.name, exc)
             attendance_batch.errors.append(
                 ProcessingError(
                     source_pdf=pdf_path,
@@ -218,11 +222,18 @@ def main(argv: Sequence[str] | None = None) -> None:
         action="store_true",
         help="Run OCR and manual review without writing Excel workbooks",
     )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Enable verbose DEBUG logging on the console",
+    )
     args = parser.parse_args(argv)
+    configure_logging(level=logging.DEBUG if args.verbose else logging.INFO)
 
     folder_path = prompt_for_pdf_folder()
     if folder_path is None:
-        print("No folder selected — exiting.")
+        logger.info("No folder selected — exiting.")
         return
 
     # Start the timer
@@ -242,21 +253,23 @@ def main(argv: Sequence[str] | None = None) -> None:
     record_count = sum(len(sheet.records) for sheet in attendance_batch.attendance_sheets)
     if args.no_export:
         # Skip workbook creation when the user only wants to test OCR/review.
-        print(
-            f"Dry run (--no-export): {record_count} rows processed across "
-            f"{len(attendance_batch.attendance_sheets)} sheet(s); skipping Excel export."
+        logger.info(
+            "Dry run (--no-export): %d rows processed across %d sheet(s); skipping Excel export.",
+            record_count,
+            len(attendance_batch.attendance_sheets),
         )
     elif record_count > 0:
         output_path = build_excel_output(attendance_batch.source_folder)
         audit_output_path = build_audit_excel_output(output_path)
         export_attendance(attendance_batch, output_path)
         export_audit_attendance(attendance_batch, audit_output_path)
+        logger.info("Done - %d rows written to %s and %s", record_count, output_path, audit_output_path)
     else:
-        print("No attendance records were extracted; skipping Excel export.")
+        logger.warning("No attendance records were extracted; skipping Excel export.")
 
     if attendance_batch.errors:
         summary = _format_error_summary(attendance_batch.errors)
-        print(summary)
+        logger.warning("%s", summary)
         _show_error_warning(summary)
 
     # End the timer
@@ -264,7 +277,7 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     # Calculate total execution time
     execution_time = end_time - start_time
-    print(f"Execution time: {execution_time:.6f} seconds")
+    logger.info("Execution time: %.6f seconds", execution_time)
 
     return
 

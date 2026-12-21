@@ -154,6 +154,19 @@ None of these options require an external or network API call; all OCR processin
   - **Filter in `build_roster`**: Query only `is_active` students in [`roster_loader.py`](../src/attendance_ocr_app/input_output/loaders/roster_loader.py) so dropped students no longer appear in OCR matching or manual review dropdowns.
   - **Hash-based sync (`sync_metadata`)**: Compute the SHA-256 hash of the crosswalk `.xlsx` and skip importing when it matches `sync_metadata['crosswalk_sha256']`. Best run on startup for single-user SQLite setups, or by an admin/scheduled task/folder watcher for shared multi-user PostgreSQL deployments.
 
+---
+
+## Desktop Progress Interface
+
+### Stage-Based Progress Window (`progress_window.py`)
+- **Proposed change**: Replace the disconnected `tk.Tk()` popups in [`desktop.py`](../src/attendance_ocr_app/desktop.py) with a single persistent stage-based progress wizard (`src/attendance_ocr_app/user_interface/gui/progress_window.py`) that shows the current stage (`1. Setup` → `2. OCR Processing` → `3. Manual Review` → `4. Export & Summary`) and waits for the operator to click **Next** before advancing to the next stage.
+- **Current limitation**: [`desktop.py`](../src/attendance_ocr_app/desktop.py) creates and destroys separate `tk.Tk()` windows for folder picking, manual review, and error warnings, while OCR runs synchronously on the main thread with no GUI progress bar or explicit stage transitions.
+- **Implementation notes & reasoning**:
+  - **Single persistent window**: Show a top stage stepper (`✓` completed, highlighted current, muted pending), a middle stage body (`ttk.Progressbar`, current PDF/page status, and optional live log viewer connected to [`logging_config.py`](../src/attendance_ocr_app/utilities/logging_config.py)), and bottom **Next** / **Cancel** buttons.
+  - **Non-blocking OCR via `threading` + `queue.Queue`**: Run [`OCRPipeline.run`](../src/attendance_ocr_app/ocr_core/pipeline.py) on a daemon worker thread and push progress events via an optional `progress_callback` into a `queue.Queue`, polled on the Tk main thread with `root.after(100, ...)`.
+  - **User-gated transitions**: Keep **Next** disabled while an automated stage (OCR or Excel export) is running; once complete, display a `"Ready — click Next to continue"` status and enable **Next** so the operator controls when the next stage begins.
+  - **Headless decoupling**: Keep `tkinter` out of [`pipeline.py`](../src/attendance_ocr_app/ocr_core/pipeline.py) and [`batch.py`](../src/attendance_ocr_app/batch.py) by having `process_pdf_folder` accept an optional `progress_callback`, allowing [`batch.py`](../src/attendance_ocr_app/batch.py) to remain headless while [`desktop.py`](../src/attendance_ocr_app/desktop.py) drives the progress UI.
+
 
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from collections.abc import Sequence
 
@@ -26,6 +27,9 @@ from attendance_ocr_app.data_models.attendance_schema import (
     AttendanceBatch,
     ProcessingError,
 )
+from attendance_ocr_app.utilities.logging_config import configure_logging
+
+logger = logging.getLogger(__name__)
 
 
 def _format_error_summary(errors: list[ProcessingError]) -> str:
@@ -112,14 +116,14 @@ def process_pdf_folder(
         attendance_group = None)
     
     for pdf_path in pdf_paths:
-        print(f"Processing {pdf_path.name}...")
+        logger.info("Processing %s...", pdf_path.name)
 
         try:
             daily_attendance = pipeline.run(pdf_path)
         except Exception as exc:
             # If the PDF itself cannot be opened or raises outside per-page
             # handling, record it as a PDF-level error and continue the batch.
-            print(f"Error processing {pdf_path.name}: {exc}")
+            logger.exception("Error processing %s: %s", pdf_path.name, exc)
             attendance_batch.errors.append(
                 ProcessingError(
                     source_pdf=pdf_path,
@@ -159,6 +163,7 @@ def run_batch(
     roster_path: Path | None = None,
     source_path_root: str | None = None,
     no_export: bool = False,
+    log_level: int = logging.INFO,
 ) -> Path | None:
     """Configure the OCR pipeline, process the input folder, and export Excel.
 
@@ -171,11 +176,14 @@ def run_batch(
             useful when the process runs in Docker but users need host paths.
         no_export: When ``True``, skip writing Excel workbooks and return
             ``None`` (useful for test runs).
+        log_level: Console logging threshold (e.g., ``logging.INFO`` or ``logging.DEBUG``).
 
     Returns:
         The generated workbook path in the package's output directory, or
         ``None`` when ``no_export`` is enabled or no records were extracted.
     """
+    configure_logging(level=log_level)
+
     if roster_path is not None:
         roster = build_roster(roster_path=roster_path)
     else:
@@ -192,21 +200,22 @@ def run_batch(
     output_path: Path | None = None
     if no_export:
         # Skip workbook creation when the user only wants to test OCR/errors.
-        print(
-            f"Dry run (--no-export): {record_count} rows processed across "
-            f"{len(attendance_batch.attendance_sheets)} sheet(s); skipping Excel export."
+        logger.info(
+            "Dry run (--no-export): %d rows processed across %d sheet(s); skipping Excel export.",
+            record_count,
+            len(attendance_batch.attendance_sheets),
         )
     elif record_count > 0:
         output_path = build_excel_output(input_dir)
         audit_output_path = build_audit_excel_output(output_path)
         export_attendance(attendance_batch, output_path)
         export_audit_attendance(attendance_batch, audit_output_path)
-        print(f"Done - {record_count} rows written to {output_path} and {audit_output_path}")
+        logger.info("Done - %d rows written to %s and %s", record_count, output_path, audit_output_path)
     else:
-        print("No attendance records were extracted; skipping Excel export.")
+        logger.warning("No attendance records were extracted; skipping Excel export.")
 
     if attendance_batch.errors:
-        print(_format_error_summary(attendance_batch.errors))
+        logger.warning("%s", _format_error_summary(attendance_batch.errors))
 
     return output_path
 
@@ -259,6 +268,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Run OCR without writing Excel workbooks (useful for test runs)",
     )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Enable verbose DEBUG logging on the console",
+    )
     # Accept an argv parameter so the CLI can also be exercised directly in tests.
     args = parser.parse_args(argv)
 
@@ -267,6 +282,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         roster_path=args.roster,
         source_path_root=args.source_path_root,
         no_export=args.no_export,
+        log_level=logging.DEBUG if args.verbose else logging.INFO,
     )
     return 0
 

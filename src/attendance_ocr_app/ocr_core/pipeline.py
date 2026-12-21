@@ -1,3 +1,4 @@
+import logging
 import cv2
 import pandas as pd
 
@@ -14,8 +15,6 @@ from attendance_ocr_app.ocr_core.constants import (
     WRITTEN_NAME_MARKER,
 )
 from attendance_ocr_app.ocr_core.exceptions import TableDetectionError
-import matplotlib.pyplot as plt
-import matplotlib.image as mpimg
 import numpy as np
 from attendance_ocr_app.data_models.attendance_schema import (
     AttendanceRecord,
@@ -23,6 +22,9 @@ from attendance_ocr_app.data_models.attendance_schema import (
     ProcessingError,
 )
 from attendance_ocr_app.ocr_core.constants import REVIEW_FLAGS
+from attendance_ocr_app.utilities.logging_config import save_debug_image
+
+logger = logging.getLogger(__name__)
 
 
 class OCRPipeline:
@@ -67,8 +69,17 @@ class OCRPipeline:
                 # Catch any page-level failure (e.g., missing table lines,
                 # unparseable date, OpenCV error) so one bad page does not
                 # crash the rest of the PDF or lose earlier pages.
-                print(
-                    f"Skipping page {img_index + 1} of {pdf_path.name}: {exc}"
+                logger.exception(
+                    "Skipping page %d of %s: %s",
+                    img_index + 1,
+                    pdf_path.name,
+                    exc,
+                )
+                save_debug_image(
+                    img_rgb,
+                    pdf_name=pdf_path.name,
+                    page_index=img_index,
+                    label="failed_page",
                 )
                 daily_attendance.errors.append(
                     ProcessingError(
@@ -149,33 +160,32 @@ class OCRPipeline:
 
         # --- Stage 4: Horizontal Line Detection ---
         horizontal_lines = table_detection.get_horizontal_line_positions(table_img_gray)
-        print(f'Original Horizontal Lines: {horizontal_lines}')
+        logger.debug("Original Horizontal Lines: %s", horizontal_lines)
         if len(horizontal_lines) < 2:
             raise TableDetectionError(
                 f"Expected at least 2 horizontal lines to establish one table row,"
                 f"found {len(horizontal_lines)}"
-                # cv2.imwrite("reporting/debug_table_crop.png", cv2.cvtColor(table_img_rgb, cv2.COLOR_RGB2BGR))
             )
 
         # ---- Skip Header if not Main Page, splice horizontal_lines[] ---
         
         if horizontal_lines[0] < 5:
-            print('horizontal_lines[0] < 5')
+            logger.debug("horizontal_lines[0] < 5")
             horizontal_lines = horizontal_lines[1:]
-            print(f'After Change Horizontal Lines: {horizontal_lines}')
+            logger.debug("After Change Horizontal Lines: %s", horizontal_lines)
 
         page_header = cropping.horizontal_img_crop(table_img_gray, 0, horizontal_lines[0])
-        print(f'Page Header Height: {page_header.shape[0]}')
+        logger.debug("Page Header Height: %d", page_header.shape[0])
 
-        # cv2.imwrite("page_header.png", page_header)
         if page_header.shape[0] >= 400:
             page_date = date_detection.detect_sheet_date(table_img_gray, horizontal_lines, vertical_lines)
-            print(f'{page_date}')
-            print(f'On Main Page, Header Skipped by {cfg.skip_header_start_row} lines')
+            logger.debug("Detected sheet date: %s", page_date)
+            logger.debug("On Main Page, Header Skipped by %d lines", cfg.skip_header_start_row)
             horizontal_lines = horizontal_lines[cfg.skip_header_start_row:]   
-            print(f'After Header Skipped {horizontal_lines}')
+            logger.debug("After Header Skipped %s", horizontal_lines)
 
-        else: print('Not on Main Page')
+        else:
+            logger.debug("Not on Main Page")
 
         # --- Stage 5: Iterate over Table Rows, Extract Name, Classify Attendance
         # x-coordinates rebased against table_img_rgb's shifted origin
@@ -278,5 +288,5 @@ class OCRPipeline:
             
             page_records.append(written_attendance_record)
 
-        print('Processed one sheet\n')
+        logger.debug("Processed page %d", img_index + 1)
         return page_records, page_date
