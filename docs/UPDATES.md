@@ -3,8 +3,6 @@
 ## OCR Pipeline Performance Optimization
 
 1. ADD ENROLLMENT STATUS TO DB
-2. reporting & logging
-3. add attendance status popup for in case no blue or red ink
 
 
 ### Current Baseline & Bottleneck
@@ -50,6 +48,18 @@ None of these options require an external or network API call; all OCR processin
   - Add a count selector (e.g., `ttk.Spinbox` starting at `1`, with `0` / *"No valid names"* supported to dismiss stray-mark false positives) while keeping the handwritten crop image visible throughout the sub-steps.
   - Update the original `AttendanceRecord` for the first name and insert `count - 1` additional `AttendanceRecord` instances into `daily_attendance.records` (inheriting `page_index`, `attendance_status="Present"`, `is_handwritten=True`, `match_flag=RESOLVED_MANUALLY_FLAG`, and `reviewed=True`).
   - Handle `record_index` ordering cleanly for newly inserted handwritten records so Excel export preserves sheet order.
+
+### 3. Attendance Status Review Crop & Popup (Empty / Ambiguous Ink)
+- **Proposed change**: Capture an RGB image crop (`attendance_review_crop`) of the attendance cell whenever [`classify_attendance`](../src/attendance_ocr_app/ocr_core/ocr/attendance_classification.py) sees an `'EMPTY CELL'` or falls back to low-saturation RGB comparison (neither red nor blue ink clearly detected), and prompt the operator in [`manual_review.py`](../src/attendance_ocr_app/user_interface/gui/manual_review.py) to confirm `Present` or `Absent`.
+- **Current limitation**: When `red_count < 20 and blue_count < 20`, [`classify_attendance`](../src/attendance_ocr_app/ocr_core/ocr/attendance_classification.py) silently defaults to `'Absent'` whenever `(red_mean - blue_mean) > -10` (such as black/dark-gray ink), and `'EMPTY CELL'` rows are never surfaced for visual confirmation even though no student row should be blank.
+- **Implementation notes & reasoning**:
+  - **Signal ambiguity from classification**: Update [`classify_attendance`](../src/attendance_ocr_app/ocr_core/ocr/attendance_classification.py) to return `(status, needs_attendance_review: bool)` (or an explicit `'AMBIGUOUS'` status) so Stage 1 (`'EMPTY CELL'`) and Stage 3 (neutral/ambiguous ink) trigger manual review instead of silently defaulting to `'Absent'`.
+    - Instead, return either:
+  A tuple (status, needs_attendance_review: bool)—for example, ("EMPTY CELL", True) in Stage 1 and (suggested_status, True) in Stage 3 whenever neither red nor blue ink is clearly present, or
+  A new status literal like 'AMBIGUOUS' / 'NEEDS_REVIEW' (and update the Literal[...] on AttendanceRecord and the validation check in pipeline.py).
+  - **Store RGB attendance crop on `AttendanceRecord`**: Add `attendance_review_crop: np.ndarray | None` and `attendance_needs_review: bool = False` to [`AttendanceRecord`](../src/attendance_ocr_app/data_models/attendance_schema.py), include `self.attendance_needs_review` in `needs_review`, and clear `attendance_review_crop = None` in [`batch.py`](../src/attendance_ocr_app/batch.py) and after review.
+  - **Capture in `pipeline.py`**: In [`OCRPipeline._process_page`](../src/attendance_ocr_app/ocr_core/pipeline.py), save `attendance_crop_rgb.copy()` in RGB (so ink color remains visible; optionally paired with `name_crop_rgb` for context) whenever `attendance_needs_review` is `True`, and ensure `'EMPTY CELL'` does not short-circuit name matching for flagged attendance rows.
+  - **Review UI**: In [`manual_review.py`](../src/attendance_ocr_app/user_interface/gui/manual_review.py), display `attendance_review_crop` via `_encode_preview` alongside **Present** / **Absent** selection controls, updating `record.attendance_status`, clearing `attendance_needs_review`, and dropping `attendance_review_crop`.
 
 ---
 
@@ -115,6 +125,25 @@ None of these options require an external or network API call; all OCR processin
   - **Live group discovery**: Add `list_roster_groups()` in [`roster.py`](../src/attendance_ocr_app/io/input/roster.py) (`SELECT roster_name FROM rosters ORDER BY roster_name`) so the UI never hardcodes group names.
   - **Desktop fast-path + fallback dialog**: Keep auto-matching `folder_path.name` when it matches a known database group; when it does not (e.g., `SONYC1-Synthetic` or a custom folder), prompt with a Tkinter dialog to either pick a database group from the live dropdown or browse for a `.txt` roster file (pre-filling `*roster*.txt` if present in `folder_path`).
   - **Env overrides & PyInstaller-safe DB path**: Support `ROSTER_PATH` / `ROSTER_DB_PATH` via `.env` or environment variables for dev/testing, and resolve the default SQLite path relative to `Path(sys.executable).parent` when `getattr(sys, "frozen", False)` is true.
+
+---
+
+## Reporting & Logging
+
+### 1. Application Logging (`logging_config.py`)
+- **Proposed change**: Configure structured Python `logging` in [`logging_config.py`](../src/attendance_ocr_app/utilities/logging_config.py) and replace raw `print(...)` calls across [`pipeline.py`](../src/attendance_ocr_app/ocr_core/pipeline.py), [`batch.py`](../src/attendance_ocr_app/batch.py), and [`desktop.py`](../src/attendance_ocr_app/desktop.py).
+- **Current limitation**: [`logging_config.py`](../src/attendance_ocr_app/utilities/logging_config.py) is an empty placeholder, normal runs emit noisy geometry debug `print()`s (`Original Horizontal Lines`, `Page Header Height`), and exceptions have no persistent log file or stack trace on operator workstations.
+- **Implementation notes & reasoning**:
+  - **Dual handlers**: Use a console handler (`INFO` by default, `DEBUG` with `--verbose`) for clean progress output and a `RotatingFileHandler` (`logs/attendance_ocr.log`) capturing `DEBUG`/`INFO` messages and full `logger.exception(...)` tracebacks.
+  - **Structured context**: Format log lines with `%(asctime)s | %(levelname)-8s | %(name)s | %(message)s` and consistent `[pdf_name | page N]` context for tracing per-page errors and DB/roster fallbacks.
+  - **Conditional debug crops**: Replace commented-out `cv2.imwrite(...)` statements in [`pipeline.py`](../src/attendance_ocr_app/ocr_core/pipeline.py) with `logs/debug/` image dumps gated behind `--debug` / `DEBUG` logging when a page raises `TableDetectionError` or `ValueError`.
+
+### 2. Run Reporting (`reporting.py`)
+- **Proposed change**: Implement `generate_run_report(attendance_batch, elapsed_seconds)` in [`reporting.py`](../src/attendance_ocr_app/utilities/reporting.py) to compute and surface per-run OCR quality, attendance, and reliability metrics.
+- **Current limitation**: [`reporting.py`](../src/attendance_ocr_app/utilities/reporting.py) is an empty placeholder; runs only print total row count and execution time with no visibility into auto-match rates or flagged/error breakdowns.
+- **Implementation notes & reasoning**:
+  - **Metrics**: Total PDFs/pages processed, total runtime and average seconds per PDF, `Present` / `Absent` / `EMPTY CELL` counts, `match_flag` breakdown (`Strong Match`, `Low Match - Needs Review`, `NoMatchFoundError`, `OCRExtractionError`, `NEED-MANUAL-ENTRY`, `RESOLVED-MANUALLY`), average `match_score`, and skipped page/PDF count from `attendance_batch.errors`.
+  - **Surfaces**: Print the summary at the end of [`desktop.py`](../src/attendance_ocr_app/desktop.py) and [`batch.py`](../src/attendance_ocr_app/batch.py), optionally write a `"Summary"` sheet in the auditing workbook ([`excel_exporter.py`](../src/attendance_ocr_app/input_output/exporters/excel_exporter.py)), and optionally append to `logs/run_history.jsonl` to track OCR accuracy over time.
 
 
 
