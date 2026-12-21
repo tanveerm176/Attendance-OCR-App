@@ -18,12 +18,17 @@ class AttendanceRecord:
     attendance_status: Literal["Present", "Absent", "EMPTY CELL"] 
     is_handwritten: bool = False
     reviewed: bool = False
+    attendance_needs_review: bool = False
     # Review crops only populated for records that need manual review; crops are cleared afterwards
     review_crop: np.ndarray | None = field(default=None, repr=False, compare=False)
+    # RGB crop of the attendance cell when empty or when ink color is ambiguous
+    attendance_review_crop: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     @property
     def needs_review(self) -> bool:
-        return self.match_flag in REVIEW_FLAGS and self.reviewed == False
+        """Return True if either the student's name or attendance status needs review."""
+        name_needs_review = self.match_flag in REVIEW_FLAGS and not self.reviewed
+        return name_needs_review or self.attendance_needs_review
 
 @dataclass
 class ProcessingError:

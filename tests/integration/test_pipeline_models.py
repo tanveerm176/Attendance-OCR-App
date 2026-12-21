@@ -33,7 +33,9 @@ def test_pipeline_populates_model_records_and_isolates_dates_and_crops(monkeypat
     names = iter(["Student A", "", "Student A", ""])
     monkeypatch.setattr(pipeline_module.text_extraction, "tesseract_ocr", lambda _crop: next(names))
     monkeypatch.setattr(
-        pipeline_module.attendance_classification, "classify_attendance", lambda _crop: "Present"
+        pipeline_module.attendance_classification,
+        "classify_attendance_with_review",
+        lambda _crop: ("Present", False),
     )
     monkeypatch.setattr(pipeline_module.text_extraction, "detect_handwritten_names", lambda _crop: True)
     pipeline = OCRPipeline(PipelineConfig(roster=["Student A"]))
@@ -111,7 +113,9 @@ def test_pipeline_continues_when_one_page_fails(monkeypatch):
         pipeline_module.text_extraction, "tesseract_ocr", lambda _crop: "Student A"
     )
     monkeypatch.setattr(
-        pipeline_module.attendance_classification, "classify_attendance", lambda _crop: "Present"
+        pipeline_module.attendance_classification,
+        "classify_attendance_with_review",
+        lambda _crop: ("Present", False),
     )
     monkeypatch.setattr(
         pipeline_module.text_extraction, "detect_handwritten_names", lambda _crop: False
@@ -128,3 +132,54 @@ def test_pipeline_continues_when_one_page_fails(monkeypatch):
     assert result.errors[0].source_pdf == Path("mixed.pdf")
     assert result.errors[0].page_index == 0
     assert "vertical lines" in result.errors[0].error
+
+
+def test_pipeline_flags_empty_and_ambiguous_attendance_cells_with_rgb_crop(monkeypatch):
+    """Verify populated rows with empty/ambiguous attendance capture RGB crops, while blank rows do not."""
+    image = np.full((600, 300, 3), 255, dtype=np.uint8)
+    monkeypatch.setattr(pipeline_module.render, "pdf_to_image", lambda _path: iter([image]))
+    monkeypatch.setattr(pipeline_module.deskew, "get_skew_angle", lambda _image: 0.0)
+    monkeypatch.setattr(
+        pipeline_module.table_detection, "get_vertical_line_positions",
+        lambda _image: [60, 90, 140, 170, 200, 250],
+    )
+    monkeypatch.setattr(
+        pipeline_module.table_detection, "get_horizontal_line_positions",
+        lambda _image: [410, 440, 470, 500, 530, 570],
+    )
+    monkeypatch.setattr(
+        pipeline_module.table_detection, "split_student_rows_and_handwritten_region",
+        lambda _lines, _height: ([(470, 500), (500, 530)], (530, 570)),
+    )
+    monkeypatch.setattr(
+        pipeline_module.date_detection, "detect_sheet_date",
+        lambda *_args: datetime(2026, 10, 21),
+    )
+    monkeypatch.setattr(
+        pipeline_module.text_extraction, "remove_red_strikethrough", lambda crop: crop
+    )
+    # Row 1 has a student name; Row 2 is a genuinely blank trailing row.
+    names = iter(["Student A", ""])
+    monkeypatch.setattr(pipeline_module.text_extraction, "tesseract_ocr", lambda _crop: next(names))
+    monkeypatch.setattr(
+        pipeline_module.attendance_classification,
+        "classify_attendance_with_review",
+        lambda _crop: ("EMPTY CELL", True),
+    )
+    monkeypatch.setattr(
+        pipeline_module.text_extraction, "detect_handwritten_names", lambda _crop: False
+    )
+
+    pipeline = OCRPipeline(PipelineConfig(roster=["Student A"]))
+    result = pipeline.run(Path("attendance_check.pdf"))
+
+    populated_row, blank_row = result.records
+    assert populated_row.attendance_needs_review is True
+    assert populated_row.needs_review is True
+    assert populated_row.attendance_review_crop is not None
+    assert populated_row.attendance_review_crop.ndim == 3
+    assert not np.shares_memory(populated_row.attendance_review_crop, image)
+
+    assert blank_row.match_flag == "EMPTY CELL"
+    assert blank_row.attendance_needs_review is False
+    assert blank_row.attendance_review_crop is None

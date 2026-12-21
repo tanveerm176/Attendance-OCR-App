@@ -96,6 +96,21 @@ def build_demo_attendance() -> tuple[DailyAttendance, list[str]]:
             is_handwritten=True,
             review_crop=_make_text_crop(["1. Smith John", "2. Garcia Maria"]),
         ),
+        # 4. Attendance-only review: Strong Match name, but empty/ambiguous ink cell.
+        AttendanceRecord(
+            page_index=0,
+            record_index=4,
+            ocr_name="Doe Jane",
+            cleaned_name="Doe Jane",
+            matched_name="Doe Jane",
+            match_score=100.0,
+            match_flag="Strong Match",
+            attendance_status="EMPTY CELL",
+            attendance_needs_review=True,
+            attendance_review_crop=_make_text_crop(
+                ["(black/faint ink)"], width=360, height=75
+            ),
+        ),
     ]
 
     sheet = DailyAttendance(
@@ -115,6 +130,7 @@ def main() -> None:
     for record in sheet.records:
         print(
             f"  #{record.record_index}: matched={record.matched_name!r}, "
+            f"attendance={record.attendance_status!r}, "
             f"flag={record.match_flag!r}, reviewed={record.reviewed}, "
             f"handwritten={record.is_handwritten}"
         )

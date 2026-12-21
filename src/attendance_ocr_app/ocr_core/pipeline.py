@@ -8,7 +8,11 @@ from attendance_ocr_app.ocr_core.ocr import text_extraction, attendance_classifi
 from attendance_ocr_app.ocr_core.reconciliation import name_matching
 
 from attendance_ocr_app.ocr_core.config import PipelineConfig
-from attendance_ocr_app.ocr_core.constants import WRITTEN_NAME_MARKER, NEED_MANUAL_ENTRY_FLAG
+from attendance_ocr_app.ocr_core.constants import (
+    EMPTY_ROW_LABEL,
+    NEED_MANUAL_ENTRY_FLAG,
+    WRITTEN_NAME_MARKER,
+)
 from attendance_ocr_app.ocr_core.exceptions import TableDetectionError
 import matplotlib.pyplot as plt
 import matplotlib.image as mpimg
@@ -202,7 +206,9 @@ class OCRPipeline:
 
             # Attendance sub-crop -> stays RGB for color classification
             attendance_crop_rgb = cropping.vertical_img_crop(table_row_rgb, attendance_x_start, attendance_x_end)
-            attendance_status = attendance_classification.classify_attendance(attendance_crop_rgb)
+            attendance_status, raw_attendance_needs_review = (
+                attendance_classification.classify_attendance_with_review(attendance_crop_rgb)
+            )
 
             # Pass each OCR Name for Fuzzy-Matching and Flagging 
             clean_name, match_name, match_score, match_flag = name_matching.match_name(ocr_name, attendance_status, 
@@ -212,7 +218,13 @@ class OCRPipeline:
             if attendance_status not in ('Present', 'Absent', 'EMPTY CELL'):
                 raise ValueError(f'Invalid attendance status:{attendance_status}')
 
-            # Init an AttendanceRecord instance for each name, store crops only when name is flagged
+            # Do not queue genuinely unused blank rows (where both name and
+            # attendance cell are empty) for manual attendance review.
+            attendance_needs_review = (
+                raw_attendance_needs_review and match_flag != EMPTY_ROW_LABEL
+            )
+
+            # Init an AttendanceRecord instance for each name, store crops only when flagged
             attendance_record = AttendanceRecord(
                 record_index = student_index,
                 page_index = img_index,
@@ -222,7 +234,11 @@ class OCRPipeline:
                 match_score = match_score,
                 match_flag = match_flag,
                 attendance_status = attendance_status,
-                review_crop = name_crop_gray.copy() if match_flag in REVIEW_FLAGS else None
+                attendance_needs_review = attendance_needs_review,
+                review_crop = name_crop_gray.copy() if match_flag in REVIEW_FLAGS else None,
+                attendance_review_crop = (
+                    attendance_crop_rgb.copy() if attendance_needs_review else None
+                ),
             )
 
             page_records.append(attendance_record)

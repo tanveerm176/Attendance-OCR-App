@@ -12,7 +12,10 @@ import tkinter as tk
 from tkinter import ttk
 from attendance_ocr_app.data_models.attendance_schema import DailyAttendance, AttendanceRecord
 
-from attendance_ocr_app.ocr_core.constants import RESOLVED_MANUALLY_FLAG
+from attendance_ocr_app.ocr_core.constants import (
+    RESOLVED_MANUALLY_FLAG,
+    REVIEW_FLAGS,
+)
 
 # Placeholder text shown in the free-text manual entry box until the operator
 # focuses it and types a real student name.
@@ -221,12 +224,47 @@ def _show_review_queue(daily_attendance: DailyAttendance,
     manual_entry.bind("<FocusIn>", _clear_placeholder)
     manual_entry.bind("<FocusOut>", _restore_placeholder)
 
+    # Attendance-status review controls (shown only when attendance_needs_review is True).
+    attendance_frame = ttk.Frame(parent)
+    attendance_choice_var = tk.StringVar()
+    ttk.Label(
+        attendance_frame,
+        text="Attendance status unclear (empty or non-red/blue ink) — select Present or Absent:",
+    ).pack(pady=(0, 4))
+    attendance_image_label = ttk.Label(attendance_frame)
+    attendance_image_label.pack(pady=(0, 6))
+    attendance_radio_frame = ttk.Frame(attendance_frame)
+    attendance_radio_frame.pack()
+    ttk.Radiobutton(
+        attendance_radio_frame,
+        text="Present",
+        value="Present",
+        variable=attendance_choice_var,
+    ).pack(side="left", padx=(0, 12))
+    ttk.Radiobutton(
+        attendance_radio_frame,
+        text="Absent",
+        value="Absent",
+        variable=attendance_choice_var,
+    ).pack(side="left")
+
     # State shared by the nested callbacks below (they rebind it with nonlocal).
     current_review = 0  # index into review_records of the record on screen
     handwritten_names: list[str] = []  # names collected so far for the current handwritten crop
     handwritten_count_confirmed = False  # True after operator clicks Next on the count step
     confirm_button: ttk.Button  # created after the callbacks that reference it
     current_photo: tk.PhotoImage | None = None
+    current_attendance_photo: tk.PhotoImage | None = None
+
+    def _record_needs_name_review(record: AttendanceRecord) -> bool:
+        """Return True if this record still requires a name selection."""
+        return record.match_flag in REVIEW_FLAGS and not record.reviewed
+
+    def _has_valid_attendance_choice(record: AttendanceRecord) -> bool:
+        """Return True when attendance review is not needed or Present/Absent is chosen."""
+        if not record.attendance_needs_review:
+            return True
+        return attendance_choice_var.get() in ("Present", "Absent")
 
     def _get_handwritten_count() -> int:
         """Parse the spinbox count, clamping invalid or negative text to 1."""
@@ -265,10 +303,12 @@ def _show_review_queue(daily_attendance: DailyAttendance,
     def update_confirm_state(_event: object = None) -> None:
         """Enable/disable inputs and the confirm button for the current state."""
         record = review_records[current_review]
+        name_needed = _record_needs_name_review(record)
+        attendance_ready = _has_valid_attendance_choice(record)
 
         # Phase 1 for handwritten sections: operator only chooses the count and
         # clicks Next (or Dismiss if 0) while viewing the review crop.
-        if record.is_handwritten and not handwritten_count_confirmed:
+        if name_needed and record.is_handwritten and not handwritten_count_confirmed:
             _hide_name_controls()
             total = _get_handwritten_count()
             if total == 0:
@@ -279,66 +319,117 @@ def _show_review_queue(daily_attendance: DailyAttendance,
                 confirm_button.configure(state="normal", text="Next")
             return
 
-        # Phase 2 (or non-handwritten records): show name-selection controls.
-        _show_name_controls()
-        if manual_mode_var.get():
-            manual_frame.pack(before=buttons, padx=12, pady=(0, 8))
-            name_picker.configure(state="disabled")
-        else:
-            manual_frame.pack_forget()
-            name_picker.configure(state="readonly")
+        if name_needed:
+            # Phase 2 (or non-handwritten records): show name-selection controls.
+            _show_name_controls()
+            if manual_mode_var.get():
+                manual_frame.pack(before=buttons, padx=12, pady=(0, 8))
+                name_picker.configure(state="disabled")
+            else:
+                manual_frame.pack_forget()
+                name_picker.configure(state="readonly")
 
-        manual_toggle.configure(state="normal")
-        if record.is_handwritten and _get_handwritten_count() > len(handwritten_names) + 1:
-            confirm_button.configure(
-                state="normal" if _active_name() else "disabled",
-                text="Next name",
-            )
-        else:
-            confirm_button.configure(
-                state="normal" if _active_name() else "disabled",
-                text="Use selected name",
-            )
+            manual_toggle.configure(state="normal")
+            name_ready = bool(_active_name())
+            if record.is_handwritten and _get_handwritten_count() > len(handwritten_names) + 1:
+                confirm_button.configure(
+                    state="normal" if name_ready else "disabled",
+                    text="Next name",
+                )
+            else:
+                confirm_button.configure(
+                    state="normal" if (name_ready and attendance_ready) else "disabled",
+                    text="Use selected name",
+                )
 
-        if record.is_handwritten:
-            total = _get_handwritten_count()
-            handwritten_step_label.configure(
-                text=f"(Name {len(handwritten_names) + 1} of {total})"
+            if record.is_handwritten:
+                total = _get_handwritten_count()
+                handwritten_step_label.configure(
+                    text=f"(Name {len(handwritten_names) + 1} of {total})"
+                )
+        else:
+            # Attendance-only review: hide name controls and confirm Present/Absent.
+            _hide_name_controls()
+            confirm_button.configure(
+                state="normal" if attendance_ready else "disabled",
+                text="Confirm attendance",
             )
 
     def show_current_record() -> None:
         """Fill the window's labels, image and dropdown for the current record."""
-        nonlocal current_photo, handwritten_count_confirmed
+        nonlocal current_photo, current_attendance_photo, handwritten_count_confirmed
         record = review_records[current_review]
+        name_needed = _record_needs_name_review(record)
         flag = record.match_flag
         ocr_name = record.ocr_name
         match_score = record.match_score
-        crop = record.review_crop
-        if not isinstance(crop, np.ndarray):
-            raise ValueError(f"Missing image crop for OCR review row {record.record_index}")
 
         progress_label.configure(
             text=f"Review record {current_review + 1} of {len(review_records)}"
         )
-        flag_label.configure(text=f"Review required: {flag}")
-        ocr_label.configure(text=f"OCR text: {ocr_name or '(empty)'}")
+        flag_label.configure(
+            text=(
+                f"Review required: {flag}"
+                if name_needed
+                else f"Attendance review required ({record.attendance_status})"
+            )
+        )
+        ocr_label.configure(
+            text=(
+                f"OCR text: {ocr_name or '(empty)'}"
+                if name_needed
+                else f"Student: {record.matched_name or ocr_name or '(unknown)'}"
+            )
+        )
         score_label.configure(text=f"Match score: {match_score:g}")
 
-        # Tkinter doesn't hold a Python reference to the image, so keep one in the
-        # enclosing scope or it is garbage-collected and the label goes blank.
-        current_photo = tk.PhotoImage(data=_encode_preview(crop), format="png")
-        image_label.configure(image=current_photo)
+        if name_needed:
+            crop = record.review_crop
+            if not isinstance(crop, np.ndarray):
+                raise ValueError(f"Missing image crop for OCR review row {record.record_index}")
+            # Tkinter doesn't hold a Python reference to the image, so keep one in the
+            # enclosing scope or it is garbage-collected and the label goes blank.
+            current_photo = tk.PhotoImage(data=_encode_preview(crop), format="png")
+            image_label.configure(image=current_photo)
+            image_label.pack(before=buttons, padx=12, pady=8)
+        else:
+            current_photo = None
+            image_label.pack_forget()
 
         # For handwritten sections, start on Phase 1 (count selection) with the
         # review crop visible and name controls hidden until the user clicks Next.
         handwritten_names.clear()
         handwritten_count_confirmed = False
-        if record.is_handwritten:
+        if name_needed and record.is_handwritten:
             handwritten_count_var.set("1")
             handwritten_spinbox.configure(state="normal")
             handwritten_frame.pack(before=buttons, padx=12, pady=(0, 8))
         else:
             handwritten_frame.pack_forget()
+
+        # Show the RGB attendance cell crop when attendance status is unclear.
+        if record.attendance_needs_review:
+            att_crop = record.attendance_review_crop
+            if not isinstance(att_crop, np.ndarray):
+                raise ValueError(
+                    f"Missing attendance image crop for review row {record.record_index}"
+                )
+            current_attendance_photo = tk.PhotoImage(
+                data=_encode_preview(att_crop), format="png"
+            )
+            attendance_image_label.configure(image=current_attendance_photo)
+            # Pre-select suggested Present/Absent for ambiguous ink; leave blank
+            # for EMPTY CELL so the operator explicitly chooses.
+            attendance_choice_var.set(
+                record.attendance_status
+                if record.attendance_status in ("Present", "Absent")
+                else ""
+            )
+            attendance_frame.pack(before=buttons, padx=12, pady=(0, 8))
+        else:
+            current_attendance_photo = None
+            attendance_choice_var.set("")
+            attendance_frame.pack_forget()
 
         # Pre-select the fuzzy-match suggestion so the operator can just confirm it.
         suggested_name = record.matched_name
@@ -372,11 +463,12 @@ def _show_review_queue(daily_attendance: DailyAttendance,
         show_current_record()
 
     def confirm() -> None:
-        """Handle Next (count confirmation) or name confirmation."""
+        """Handle Next (count confirmation), name confirmation, or attendance confirmation."""
         nonlocal handwritten_count_confirmed
         record = review_records[current_review]
+        name_needed = _record_needs_name_review(record)
 
-        if record.is_handwritten:
+        if name_needed and record.is_handwritten:
             total_names = _get_handwritten_count()
             if not handwritten_count_confirmed:
                 if total_names == 0:
@@ -410,11 +502,22 @@ def _show_review_queue(daily_attendance: DailyAttendance,
             advance(None)
             return
 
-        chosen = _active_name()
-        if not chosen:
+        if not _has_valid_attendance_choice(record):
             return
-        if manual_mode_var.get() or chosen in roster:
-            advance(chosen)
+
+        if name_needed:
+            chosen = _active_name()
+            if not chosen or (not manual_mode_var.get() and chosen not in roster):
+                return
+        else:
+            chosen = None
+
+        if record.attendance_needs_review:
+            record.attendance_status = attendance_choice_var.get()  # type: ignore[assignment]
+            record.attendance_needs_review = False
+            record.attendance_review_crop = None
+
+        advance(chosen)
 
     buttons = ttk.Frame(parent)
     buttons.pack(fill="x", padx=12, pady=(0, 12))
@@ -427,6 +530,7 @@ def _show_review_queue(daily_attendance: DailyAttendance,
     manual_toggle.configure(command=update_confirm_state)
     manual_name_var.trace_add("write", lambda *_args: update_confirm_state())
     handwritten_count_var.trace_add("write", lambda *_args: update_confirm_state())
+    attendance_choice_var.trace_add("write", lambda *_args: update_confirm_state())
 
     # Closing the window with the X ends the review; remaining records are left unchanged.
     parent.protocol("WM_DELETE_WINDOW", parent.quit)
@@ -478,8 +582,14 @@ def review_flagged_records(daily_attendance: DailyAttendance,
         
         # Fail up front rather than partway through the review session.
         for record in review_records:
-            if not isinstance(record.review_crop, np.ndarray):
-                raise ValueError(f"Missing image crop for OCR review row {record.record_index}")
+            if record.match_flag in REVIEW_FLAGS and not record.reviewed:
+                if not isinstance(record.review_crop, np.ndarray):
+                    raise ValueError(f"Missing image crop for OCR review row {record.record_index}")
+            if record.attendance_needs_review:
+                if not isinstance(record.attendance_review_crop, np.ndarray):
+                    raise ValueError(
+                        f"Missing attendance image crop for review row {record.record_index}"
+                    )
             
         root = tk.Tk()
 

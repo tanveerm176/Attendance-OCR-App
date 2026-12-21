@@ -140,6 +140,7 @@ def process_pdf_folder(
         # Replace any pipeline-provided path with the path chosen for this run.
         for record in daily_attendance.records:
             record.review_crop = None
+            record.attendance_review_crop = None
 
         daily_attendance.source_pdf_display_path = _source_pdf_path(
             pdf_path,

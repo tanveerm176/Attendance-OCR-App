@@ -1,7 +1,14 @@
 import numpy as np
 import cv2
 
-def classify_attendance(cell_img_rgb: np.ndarray) -> str:
+def classify_attendance_with_review(cell_img_rgb: np.ndarray) -> tuple[str, bool]:
+    """Classify an attendance cell as Present, Absent, or EMPTY CELL and flag ambiguity.
+
+    Returns a ``(status, needs_attendance_review)`` tuple. ``needs_attendance_review``
+    is ``True`` when the cell appears empty (``EMPTY CELL``) or when neither red
+    nor blue ink has enough saturated pixels and classification falls back to the
+    low-saturation RGB channel heuristic (e.g., black or faint ink).
+    """
     # --- Assert input image is RGB ---
     assert cell_img_rgb.ndim == 3, f'Expected RGB Image with 3 channels, received {cell_img_rgb.shape}'
 
@@ -21,8 +28,9 @@ def classify_attendance(cell_img_rgb: np.ndarray) -> str:
     not_background = (img_saturation > 10) & (img_value < 245)
 
     if not_background.sum() < 30:
-        attendance_status = 'EMPTY CELL' # genuinely empty cell
-        return attendance_status
+        # Empty attendance cells on populated student rows should be confirmed
+        # manually rather than silently assumed.
+        return 'EMPTY CELL', True
 
     # --- Stage 2: classify by hue on saturated pixels ---
     # only pixels with enough saturation to trust the hue reading 
@@ -37,6 +45,8 @@ def classify_attendance(cell_img_rgb: np.ndarray) -> str:
     # --- Stage 3: fallback for low saturated ink ---
     # if neither color has enough saturated pixels to decide, 
     #   fall back to RGB channel difference on all ink pixels
+    # Flag this cell for manual confirmation so neutral/black ink does not
+    # silently default to 'Absent'.
     if red_count < 20 and blue_count < 20:
         red_channel = cell_img_rgb[:, :, 0].astype(float)
         blue_channel = cell_img_rgb[:, :, 2].astype(float)
@@ -50,7 +60,7 @@ def classify_attendance(cell_img_rgb: np.ndarray) -> str:
             attendance_status = 'Absent'
         else:
             attendance_status = 'Present'
-        return attendance_status
+        return attendance_status, True
 
     # --- Stage 4: decide by pixel count ---
     if red_count >= blue_count:
@@ -58,4 +68,10 @@ def classify_attendance(cell_img_rgb: np.ndarray) -> str:
     else:
         attendance_status = 'Present'
     
-    return attendance_status
+    return attendance_status, False
+
+
+def classify_attendance(cell_img_rgb: np.ndarray) -> str:
+    """Classify an attendance cell as 'Present', 'Absent', or 'EMPTY CELL'."""
+    status, _ = classify_attendance_with_review(cell_img_rgb)
+    return status

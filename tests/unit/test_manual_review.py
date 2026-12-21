@@ -253,7 +253,7 @@ def test_review_queue_confirms_skips_and_preserves_unvisited_records(monkeypatch
     monkeypatch.setattr(manual_review.tk, "StringVar", make_string_var)
     monkeypatch.setattr(manual_review.tk, "BooleanVar", lambda value=False: FakeVariable(value))
     monkeypatch.setattr(manual_review.tk, "PhotoImage", lambda **kwargs: object())
-    for widget in ("Label", "Combobox", "Frame", "Button", "Spinbox", "Checkbutton", "Entry"):
+    for widget in ("Label", "Combobox", "Frame", "Button", "Spinbox", "Checkbutton", "Entry", "Radiobutton"):
         monkeypatch.setattr(manual_review.ttk, widget, FakeWidget)
 
     assert review_flagged_records(attendance, ["Student A"]) is None
@@ -479,8 +479,8 @@ def test_review_queue_handles_multi_name_handwritten_with_manual_entry(monkeypat
             pass
 
         def mainloop(self):
-            # created_string_vars: [handwritten_count_var, selected_name, manual_name_var]
-            count_var, selected_var, manual_var = created_string_vars
+            # created_string_vars: [handwritten_count_var, selected_name, manual_name_var, attendance_choice_var]
+            count_var, selected_var, manual_var, _att_var = created_string_vars
             manual_toggle_var = created_bool_vars[0]
 
             # Phase 1: Choose 2 handwritten names and click Next to confirm the count.
@@ -506,7 +506,7 @@ def test_review_queue_handles_multi_name_handwritten_with_manual_entry(monkeypat
     monkeypatch.setattr(manual_review.tk, "StringVar", make_string_var)
     monkeypatch.setattr(manual_review.tk, "BooleanVar", make_bool_var)
     monkeypatch.setattr(manual_review.tk, "PhotoImage", lambda **kwargs: object())
-    for widget in ("Label", "Combobox", "Frame", "Button", "Spinbox", "Checkbutton", "Entry"):
+    for widget in ("Label", "Combobox", "Frame", "Button", "Spinbox", "Checkbutton", "Entry", "Radiobutton"):
         monkeypatch.setattr(manual_review.ttk, widget, FakeWidget)
 
     review_flagged_records(attendance, ["Student A"])
@@ -596,8 +596,8 @@ def test_review_queue_manual_entry_rejects_placeholder_and_accepts_typed_name(mo
             pass
 
         def mainloop(self):
-            # created_string_vars: [handwritten_count_var, selected_name, manual_name_var]
-            _count_var, _selected_var, manual_var = created_string_vars
+            # created_string_vars: [handwritten_count_var, selected_name, manual_name_var, attendance_choice_var]
+            _count_var, _selected_var, manual_var, _att_var = created_string_vars
             manual_toggle_var = created_bool_vars[0]
 
             manual_toggle_var.set(True)
@@ -621,7 +621,7 @@ def test_review_queue_manual_entry_rejects_placeholder_and_accepts_typed_name(mo
     monkeypatch.setattr(manual_review.tk, "StringVar", make_string_var)
     monkeypatch.setattr(manual_review.tk, "BooleanVar", make_bool_var)
     monkeypatch.setattr(manual_review.tk, "PhotoImage", lambda **kwargs: object())
-    for widget in ("Label", "Combobox", "Frame", "Button", "Spinbox", "Checkbutton", "Entry"):
+    for widget in ("Label", "Combobox", "Frame", "Button", "Spinbox", "Checkbutton", "Entry", "Radiobutton"):
         monkeypatch.setattr(manual_review.ttk, widget, FakeWidget)
 
     review_flagged_records(attendance, ["Student A"])
@@ -629,4 +629,118 @@ def test_review_queue_manual_entry_rejects_placeholder_and_accepts_typed_name(mo
     assert attendance.records[0].matched_name == "Doe Jane"
     assert attendance.records[0].match_flag == RESOLVED_MANUALLY_FLAG
     assert attendance.records[0].reviewed is True
+    assert root.quit_called and root.destroyed
+
+
+def test_review_queue_resolves_attendance_only_review(monkeypatch):
+    """Verify records with Strong Match name but unclear attendance are reviewed."""
+    record = AttendanceRecord(
+        page_index=0,
+        record_index=1,
+        ocr_name="Student A",
+        cleaned_name="Student A",
+        matched_name="Student A",
+        match_score=100.0,
+        match_flag="Strong Match",
+        attendance_status="EMPTY CELL",
+        attendance_needs_review=True,
+        attendance_review_crop=np.full((12, 20, 3), 255, dtype=np.uint8),
+    )
+    attendance = DailyAttendance(source_pdf=Path("sheet.pdf"), records=[record])
+    buttons = {}
+    created_string_vars = []
+
+    class FakeVariable:
+        def __init__(self, value=""):
+            self.value = value
+            self._traces = []
+
+        def set(self, value):
+            self.value = value
+            for callback in self._traces:
+                callback()
+
+        def get(self):
+            return self.value
+
+        def trace_add(self, _mode, callback):
+            self._traces.append(callback)
+
+    def make_string_var(value=""):
+        var = FakeVariable(value)
+        created_string_vars.append(var)
+        return var
+
+    class FakeWidget:
+        def __init__(self, parent, **kwargs):
+            if "command" in kwargs and "text" in kwargs:
+                buttons[kwargs["text"]] = kwargs["command"]
+
+        def pack(self, **kwargs):
+            pass
+
+        def pack_forget(self):
+            pass
+
+        def configure(self, **kwargs):
+            pass
+
+        def bind(self, *args):
+            pass
+
+        def focus_set(self):
+            pass
+
+    class FakeRoot:
+        quit_called = False
+        destroyed = False
+
+        def title(self, *args):
+            pass
+
+        def resizable(self, *args):
+            pass
+
+        def protocol(self, name, callback):
+            self.close = callback
+
+        def update_idletasks(self):
+            pass
+
+        def deiconify(self):
+            pass
+
+        def lift(self):
+            pass
+
+        def focus_force(self):
+            pass
+
+        def mainloop(self):
+            # created_string_vars[3] is attendance_choice_var
+            attendance_var = created_string_vars[3]
+            attendance_var.set("Present")
+            buttons["Use selected name"]()
+
+        def quit(self):
+            self.quit_called = True
+
+        def destroy(self):
+            self.destroyed = True
+
+    root = FakeRoot()
+    monkeypatch.setattr(manual_review.tk, "Tk", lambda: root)
+    monkeypatch.setattr(manual_review.tk, "StringVar", make_string_var)
+    monkeypatch.setattr(manual_review.tk, "BooleanVar", lambda value=False: FakeVariable(value))
+    monkeypatch.setattr(manual_review.tk, "PhotoImage", lambda **kwargs: object())
+    for widget in ("Label", "Combobox", "Frame", "Button", "Spinbox", "Checkbutton", "Entry", "Radiobutton"):
+        monkeypatch.setattr(manual_review.ttk, widget, FakeWidget)
+
+    review_flagged_records(attendance, ["Student A"])
+
+    assert record.attendance_status == "Present"
+    assert record.attendance_needs_review is False
+    assert record.attendance_review_crop is None
+    assert record.needs_review is False
+    assert record.match_flag == "Strong Match"
     assert root.quit_called and root.destroyed
