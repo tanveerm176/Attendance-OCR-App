@@ -183,3 +183,64 @@ def test_pipeline_flags_empty_and_ambiguous_attendance_cells_with_rgb_crop(monke
     assert blank_row.match_flag == "EMPTY CELL"
     assert blank_row.attendance_needs_review is False
     assert blank_row.attendance_review_crop is None
+
+
+def test_pipeline_parallel_row_ocr_preserves_row_order(monkeypatch):
+    """Verify ocr_workers > 1 via ThreadPoolExecutor preserves exact row ordering."""
+    image = np.full((600, 300, 3), 255, dtype=np.uint8)
+    # Paint distinct grayscale markers into rows 1, 2, 3 so a thread-safe
+    # OCR mock can identify each row regardless of worker completion order.
+    image[475:495, 95:125] = 10
+    image[505:525, 95:125] = 20
+    image[535:555, 95:125] = 30
+
+    monkeypatch.setattr(pipeline_module.render, "pdf_to_image", lambda _path: iter([image]))
+    monkeypatch.setattr(pipeline_module.deskew, "get_skew_angle", lambda _image: 0.0)
+    monkeypatch.setattr(
+        pipeline_module.table_detection, "get_vertical_line_positions",
+        lambda _image: [60, 90, 140, 170, 200, 250],
+    )
+    monkeypatch.setattr(
+        pipeline_module.table_detection, "get_horizontal_line_positions",
+        lambda _image: [410, 440, 470, 500, 530, 560, 590],
+    )
+    monkeypatch.setattr(
+        pipeline_module.table_detection, "split_student_rows_and_handwritten_region",
+        lambda _lines, _height: ([(470, 500), (500, 530), (530, 560)], (560, 590)),
+    )
+    monkeypatch.setattr(
+        pipeline_module.date_detection, "detect_sheet_date",
+        lambda *_args: datetime(2026, 10, 21),
+    )
+    monkeypatch.setattr(
+        pipeline_module.text_extraction, "remove_red_strikethrough", lambda crop: crop
+    )
+    marker_map = {10: "Student One", 20: "Student Two", 30: "Student Three"}
+    monkeypatch.setattr(
+        pipeline_module.text_extraction,
+        "tesseract_ocr",
+        lambda crop: marker_map[int(crop[10, 10])],
+    )
+    monkeypatch.setattr(
+        pipeline_module.attendance_classification,
+        "classify_attendance_with_review",
+        lambda _crop: ("Present", False),
+    )
+    monkeypatch.setattr(
+        pipeline_module.text_extraction, "detect_handwritten_names", lambda _crop: False
+    )
+
+    pipeline = OCRPipeline(
+        PipelineConfig(
+            roster=["Student One", "Student Two", "Student Three"],
+            ocr_workers=3,
+        )
+    )
+    result = pipeline.run(Path("parallel.pdf"))
+
+    assert [r.matched_name for r in result.records] == [
+        "Student One",
+        "Student Two",
+        "Student Three",
+    ]
+    assert [r.record_index for r in result.records] == [1, 2, 3]

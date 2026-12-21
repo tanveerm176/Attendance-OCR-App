@@ -5,6 +5,7 @@ load_dotenv()  # populates os.environ from .env, before anything else runs
 
 import argparse
 import logging
+import os
 import time
 import itertools
 import tkinter as tk
@@ -225,14 +226,21 @@ def _show_error_warning(summary: str) -> None:
         root.destroy()
 
 
-def run_desktop_wizard(*, no_export: bool = False) -> AttendanceBatch | None:
+def run_desktop_wizard(
+    *,
+    no_export: bool = False,
+    ocr_workers: int | None = None,
+) -> AttendanceBatch | None:
     """Launch the 4-stage interactive desktop progress wizard."""
+    workers = max(1, ocr_workers if ocr_workers is not None else min(4, os.cpu_count() or 1))
     wizard = ProgressWindow(
         no_export=no_export,
         folder_selector=prompt_for_pdf_folder,
         pdf_finder=_find_pdf_paths,
         roster_loader=build_roster,
-        pipeline_factory=lambda roster: OCRPipeline(config=PipelineConfig(roster=list(roster))),
+        pipeline_factory=lambda roster: OCRPipeline(
+            config=PipelineConfig(roster=list(roster), ocr_workers=workers)
+        ),
         folder_processor=process_pdf_folder,
         review_runner=review_flagged_records,
         output_path_builder=build_excel_output,
@@ -262,6 +270,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Run OCR and manual review without writing Excel workbooks",
     )
     parser.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="Number of worker threads for row OCR (1 = sequential, >1 = parallel)",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -270,7 +284,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     configure_logging(level=logging.DEBUG if args.verbose else logging.INFO)
 
-    run_desktop_wizard(no_export=args.no_export)
+    run_desktop_wizard(no_export=args.no_export, ocr_workers=args.workers)
 
 if __name__ == "__main__":
     main()

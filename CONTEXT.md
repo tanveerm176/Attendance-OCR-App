@@ -4,12 +4,13 @@
 Attendance-OCR-App digitizes scanned PDF student sign-in sheets into structured Excel workbooks. It supports both an interactive **Desktop Progress Wizard** (`main.py` / `desktop.py`) with human-in-the-loop manual review and a **headless Batch CLI** (`attendance_ocr_app.batch` / `attendance-ocr-batch`) suitable for Docker or scheduled runs.
 
 ## Package Structure (`src/attendance_ocr_app/`)
-- `desktop.py` — Desktop entry point (`--no-export`, `-v`/`--verbose`), folder picker, and `run_desktop_wizard()`.
-- `batch.py` — Headless CLI entry point (`--input-dir`, `--roster`, `--source-path-root`, `--no-export`, `-v`/`--verbose`).
+- `desktop.py` — Desktop entry point (`--no-export`, `--workers`, `-v`/`--verbose`), folder picker, and `run_desktop_wizard()`.
+- `batch.py` — Headless CLI entry point (`--input-dir`, `--roster`, `--source-path-root`, `--no-export`, `--workers`, `-v`/`--verbose`).
 - `database.py` — Unified `database_connection()` context manager supporting SQLite (default) and PostgreSQL (`DATABASE_URL` in `.env`).
 - `data_models/attendance_schema.py` — Dataclasses: `AttendanceRecord`, `DailyAttendance`, `AttendanceBatch`, `ProcessingError`.
 - `ocr_core/`:
-  - `pipeline.py` — `OCRPipeline` with lazy page iteration and per-page error isolation (`_process_page`).
+  - `config.py` — `PipelineConfig` settings including `ocr_workers` (`1` = sequential, `>1` = `ThreadPoolExecutor` parallelism; `desktop.py`/`batch.py` default to `min(4, os.cpu_count() or 1)`).
+  - `pipeline.py` — `OCRPipeline` with lazy page iteration, per-page error isolation (`_process_page`), and `ThreadPoolExecutor` parallel row OCR preserving exact row order.
   - `pdf_ingestion/` — `render.py` (lazy `Iterator[np.ndarray]` via PyMuPDF), `deskew.py`, `rotate.py`.
   - `segmentation/` — `table_detection.py`, `cropping.py`, `date_detection.py`.
   - `ocr/` — `text_extraction.py` (Tesseract + red strikethrough removal + handwritten detection) and `attendance_classification.py` (`classify_attendance_with_review` flagging empty/neutral-ink cells).

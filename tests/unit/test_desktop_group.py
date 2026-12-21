@@ -10,18 +10,18 @@ from attendance_ocr_app.data_models.attendance_schema import (
 
 
 def test_desktop_main_invokes_wizard_with_no_export_flag(monkeypatch):
-    """Verify desktop.main() forwards --no-export to run_desktop_wizard."""
+    """Verify desktop.main() forwards --no-export and --workers to run_desktop_wizard."""
     calls = []
     monkeypatch.setattr(
         desktop,
         "run_desktop_wizard",
-        lambda *, no_export=False: calls.append(no_export),
+        lambda *, no_export=False, ocr_workers=None: calls.append((no_export, ocr_workers)),
     )
 
     desktop.main([])
-    desktop.main(["--no-export"])
+    desktop.main(["--no-export", "--workers", "1"])
 
-    assert calls == [False, True]
+    assert calls == [(False, None), (True, 1)]
 
 
 def test_prompt_for_pdf_folder_opens_in_repo_data_dir(tmp_path, monkeypatch):

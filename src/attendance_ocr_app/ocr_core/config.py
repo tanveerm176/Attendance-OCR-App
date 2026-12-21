@@ -26,3 +26,7 @@ class PipelineConfig:
 
     fuzzy_match_threshold: int = 80
     low_match_floor: int = 30
+
+    # Number of worker threads for per-row Tesseract OCR.
+    # 1 = sequential (deterministic for tests); >1 = ThreadPoolExecutor parallelism.
+    ocr_workers: int = 4

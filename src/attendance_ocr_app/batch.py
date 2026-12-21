@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import time
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from collections.abc import Sequence
@@ -170,6 +171,7 @@ def run_batch(
     source_path_root: str | None = None,
     no_export: bool = False,
     log_level: int = logging.INFO,
+    ocr_workers: int | None = None,
 ) -> Path | None:
     """Configure the OCR pipeline, process the input folder, and export Excel.
 
@@ -196,7 +198,8 @@ def run_batch(
     else:
         roster = build_roster(group_name=input_dir.name)
 
-    pipeline = OCRPipeline(config=PipelineConfig(roster=roster))
+    workers = max(1, ocr_workers if ocr_workers is not None else min(4, os.cpu_count() or 1))
+    pipeline = OCRPipeline(config=PipelineConfig(roster=roster, ocr_workers=workers))
     attendance_batch = process_pdf_folder(
         input_dir,
         pipeline,
@@ -282,6 +285,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Run OCR without writing Excel workbooks (useful for test runs)",
     )
     parser.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="Number of worker threads for row OCR (1 = sequential, >1 = parallel)",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -296,6 +305,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         source_path_root=args.source_path_root,
         no_export=args.no_export,
         log_level=logging.DEBUG if args.verbose else logging.INFO,
+        ocr_workers=args.workers,
     )
     return 0
 

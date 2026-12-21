@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import cv2
 import pandas as pd
@@ -217,23 +218,39 @@ class OCRPipeline:
         )
 
         logger.info(
-            "%s Stage 3: Extracting %d student rows (OCR + attendance)",
+            "%s Stage 3: Extracting %d student rows (OCR + attendance, workers=%d)",
             page_tag,
             len(student_rows),
+            max(1, cfg.ocr_workers),
         )
-        student_index = 1
-        # Process only intervals consistent with the typical student-row height.
+
+        # Prepare all row crops first so Tesseract OCR can be dispatched in
+        # parallel across rows while preserving exact row ordering.
+        row_crops: list[tuple[np.ndarray, np.ndarray]] = []
         for row_top_line, row_bottom_line in student_rows:
             table_row_rgb = cropping.horizontal_img_crop(table_img_rgb, row_top_line, row_bottom_line)
-            
+
             # Name sub-crop -> grayscale (tesseract_ocr requires Grayscale Img input)
             name_crop_rgb = cropping.vertical_img_crop(table_row_rgb, name_x_start+1, name_x_end-10)
             name_crop_rgb = text_extraction.remove_red_strikethrough(name_crop_rgb)
             name_crop_gray = cv2.cvtColor(name_crop_rgb, cv2.COLOR_RGB2GRAY)
-            ocr_name = text_extraction.tesseract_ocr(name_crop_gray)
 
             # Attendance sub-crop -> stays RGB for color classification
             attendance_crop_rgb = cropping.vertical_img_crop(table_row_rgb, attendance_x_start, attendance_x_end)
+            row_crops.append((name_crop_gray, attendance_crop_rgb))
+
+        name_crops = [name_crop_gray for name_crop_gray, _ in row_crops]
+        if cfg.ocr_workers > 1 and len(name_crops) > 1:
+            # pytesseract spawns external tesseract.exe processes, so Python's
+            # GIL is released while waiting and ThreadPoolExecutor scales across cores.
+            with ThreadPoolExecutor(max_workers=cfg.ocr_workers) as executor:
+                ocr_names = list(executor.map(text_extraction.tesseract_ocr, name_crops))
+        else:
+            ocr_names = [text_extraction.tesseract_ocr(crop) for crop in name_crops]
+
+        student_index = 1
+        # Process attendance classification and fuzzy matching in row order.
+        for (name_crop_gray, attendance_crop_rgb), ocr_name in zip(row_crops, ocr_names):
             attendance_status, raw_attendance_needs_review = (
                 attendance_classification.classify_attendance_with_review(attendance_crop_rgb)
             )
