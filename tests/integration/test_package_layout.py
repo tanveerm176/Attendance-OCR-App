@@ -13,7 +13,7 @@ def test_package_entry_point_runs_desktop(monkeypatch):
 
 
 def test_default_roster_database_stays_at_project_root():
-    from attendance_ocr_app.input_output.loaders.roster import ROSTER_DB_PATH
+    from attendance_ocr_app.input_output.loaders.roster_loader import ROSTER_DB_PATH
 
     assert ROSTER_DB_PATH == Path(__file__).resolve().parents[2] / "data" / "student_roster.sqlite"
 

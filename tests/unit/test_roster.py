@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from attendance_ocr_app.input_output.loaders import roster
+from attendance_ocr_app.input_output.loaders import roster_loader as roster
 
 
 @pytest.fixture(autouse=True)

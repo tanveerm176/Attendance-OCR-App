@@ -14,7 +14,7 @@ from tkinter import filedialog
 
 from attendance_ocr_app.ocr_core.config import PipelineConfig
 from attendance_ocr_app.ocr_core.pipeline import OCRPipeline
-from attendance_ocr_app.input_output.loaders.roster import build_roster
+from attendance_ocr_app.input_output.loaders.roster_loader import build_roster
 from attendance_ocr_app.input_output.exporters.excel import export_attendance
 from attendance_ocr_app.input_output.exporters.paths import build_excel_output
 from attendance_ocr_app.user_interface.gui.manual_review import review_flagged_records
