@@ -284,14 +284,41 @@ def test_empty_attendance_rows_are_not_queued_for_review():
     assert record.match_flag == "EMPTY CELL"
 
 
-def test_review_flagged_records_rejects_selection_outside_roster():
+def test_review_flagged_records_accepts_manual_off_roster_selection():
+    """Verify off-roster manual names are stripped and saved cleanly."""
+    attendance = _review_attendance()
+    record = attendance.records[0]
+    attendance.records = [record]
+
+    review_flagged_records(
+        attendance,
+        ["Student A"],
+        dialog=lambda *_args: "  Off Roster Student  ",
+    )
+
+    assert record.matched_name == "Off Roster Student"
+    assert record.match_flag == RESOLVED_MANUALLY_FLAG
+    assert record.reviewed is True
+    assert record.review_crop is None
+
+
+@pytest.mark.parametrize(
+    "invalid_selection",
+    ["", "   ", manual_review.MANUAL_ENTRY_PLACEHOLDER],
+)
+def test_review_flagged_records_rejects_blank_or_placeholder_selection(invalid_selection):
+    """Verify blank strings and the placeholder prompt are rejected."""
     attendance = _review_attendance()
     record = attendance.records[0]
     original_crop = record.review_crop
-    with pytest.raises(ValueError, match="not present in the roster"):
+
+    with pytest.raises(ValueError, match="blank or placeholder"):
         review_flagged_records(
-            attendance, ["Student A"], dialog=lambda *_args: "Not In Roster"
+            attendance,
+            ["Student A"],
+            dialog=lambda *_args: invalid_selection,
         )
+
     assert record.match_flag == "OCRExtractionError"
     assert record.matched_name is None
     assert record.reviewed is False
@@ -456,8 +483,11 @@ def test_review_queue_handles_multi_name_handwritten_with_manual_entry(monkeypat
             count_var, selected_var, manual_var = created_string_vars
             manual_toggle_var = created_bool_vars[0]
 
-            # Choose 2 handwritten names: first from roster, second via manual entry.
+            # Phase 1: Choose 2 handwritten names and click Next to confirm the count.
             count_var.set("2")
+            buttons["Use selected name"]()
+
+            # Phase 2: Enter first name from roster, second via manual entry.
             selected_var.set("Student A")
             buttons["Use selected name"]()
 
@@ -483,4 +513,120 @@ def test_review_queue_handles_multi_name_handwritten_with_manual_entry(monkeypat
 
     assert [r.matched_name for r in attendance.records] == ["Student A", "New Enrollee"]
     assert all(r.is_handwritten and r.reviewed for r in attendance.records)
+    assert root.quit_called and root.destroyed
+
+
+def test_review_queue_manual_entry_rejects_placeholder_and_accepts_typed_name(monkeypatch):
+    """Verify GUI manual entry ignores the placeholder prompt and accepts off-roster text."""
+    attendance = _review_attendance()
+    attendance.records = [attendance.records[0]]  # non-handwritten flagged row
+    buttons = {}
+    created_string_vars = []
+    created_bool_vars = []
+
+    class FakeVariable:
+        def __init__(self, value=""):
+            self.value = value
+            self._traces = []
+
+        def set(self, value):
+            self.value = value
+            for callback in self._traces:
+                callback()
+
+        def get(self):
+            return self.value
+
+        def trace_add(self, _mode, callback):
+            self._traces.append(callback)
+
+    def make_string_var(value=""):
+        var = FakeVariable(value)
+        created_string_vars.append(var)
+        return var
+
+    def make_bool_var(value=False):
+        var = FakeVariable(value)
+        created_bool_vars.append(var)
+        return var
+
+    class FakeWidget:
+        def __init__(self, parent, **kwargs):
+            if "command" in kwargs and "text" in kwargs:
+                buttons[kwargs["text"]] = kwargs["command"]
+
+        def pack(self, **kwargs):
+            pass
+
+        def pack_forget(self):
+            pass
+
+        def configure(self, **kwargs):
+            pass
+
+        def bind(self, *args):
+            pass
+
+        def focus_set(self):
+            pass
+
+    class FakeRoot:
+        quit_called = False
+        destroyed = False
+
+        def title(self, *args):
+            pass
+
+        def resizable(self, *args):
+            pass
+
+        def protocol(self, name, callback):
+            self.close = callback
+
+        def update_idletasks(self):
+            pass
+
+        def deiconify(self):
+            pass
+
+        def lift(self):
+            pass
+
+        def focus_force(self):
+            pass
+
+        def mainloop(self):
+            # created_string_vars: [handwritten_count_var, selected_name, manual_name_var]
+            _count_var, _selected_var, manual_var = created_string_vars
+            manual_toggle_var = created_bool_vars[0]
+
+            manual_toggle_var.set(True)
+            # Attempting to submit while placeholder is still present must do nothing.
+            assert manual_var.get() == manual_review.MANUAL_ENTRY_PLACEHOLDER
+            buttons["Use selected name"]()
+            assert attendance.records[0].reviewed is False
+
+            # Entering a real off-roster name succeeds and strips whitespace.
+            manual_var.set("  Doe Jane  ")
+            buttons["Use selected name"]()
+
+        def quit(self):
+            self.quit_called = True
+
+        def destroy(self):
+            self.destroyed = True
+
+    root = FakeRoot()
+    monkeypatch.setattr(manual_review.tk, "Tk", lambda: root)
+    monkeypatch.setattr(manual_review.tk, "StringVar", make_string_var)
+    monkeypatch.setattr(manual_review.tk, "BooleanVar", make_bool_var)
+    monkeypatch.setattr(manual_review.tk, "PhotoImage", lambda **kwargs: object())
+    for widget in ("Label", "Combobox", "Frame", "Button", "Spinbox", "Checkbutton", "Entry"):
+        monkeypatch.setattr(manual_review.ttk, widget, FakeWidget)
+
+    review_flagged_records(attendance, ["Student A"])
+
+    assert attendance.records[0].matched_name == "Doe Jane"
+    assert attendance.records[0].match_flag == RESOLVED_MANUALLY_FLAG
+    assert attendance.records[0].reviewed is True
     assert root.quit_called and root.destroyed

@@ -35,12 +35,12 @@ None of these options require an external or network API call; all OCR processin
 
 ## Manual Review GUI Updates
 
-### 1. Free-Text Manual Name Entry (`"ENTER THE NAME EXACTLY AS SEEN"`)
+### 1. Free-Text Manual Name Entry (`"Enter Name as LastName FirstName"`)
 - **Proposed change**: Allow operators to manually type a student's name in [`manual_review.py`](../src/attendance_ocr_app/ui/gui/manual_review.py) for any flagged record when the student is not present in the roster dropdown, with an input field displaying the prompt `"ENTER THE NAME EXACTLY AS SEEN"`.
 - **Current limitation**: `_show_review_queue` uses a `readonly` `ttk.Combobox` and `confirm()` / `review_flagged_records()` reject any selection not found in `roster`. If a student is missing from the roster (e.g., new enrollee or outdated roster), the operator can only skip the row or pick an incorrect name.
 - **Implementation notes & reasoning**:
   - Prefer a dedicated `ttk.Entry` (e.g., toggled by a *"Name not in list — enter manually"* option) rather than making the `Combobox` directly editable (`state="normal"`), so typos while searching the dropdown are not accidentally accepted as off-roster names.
-  - Treat `"ENTER THE NAME EXACTLY AS SEEN"` as placeholder text (cleared on focus and rejected on submit) and strip whitespace before saving.
+  - Treat `"Enter Name as LastName FirstName"` as placeholder text (cleared on focus and rejected on submit) and strip whitespace before saving.
   - Update existing unit tests that assert `ValueError` for off-roster selections.
 
 ### 2. Multi-Name Entry for Handwritten Name Sections

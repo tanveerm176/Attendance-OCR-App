@@ -14,6 +14,10 @@ from attendance_ocr_app.data_models.attendance_schema import DailyAttendance, At
 
 from attendance_ocr_app.ocr_core.constants import RESOLVED_MANUALLY_FLAG
 
+# Placeholder text shown in the free-text manual entry box until the operator
+# focuses it and types a real student name.
+MANUAL_ENTRY_PLACEHOLDER = "ENTER THE NAME EXACTLY AS SEEN"
+
 # Signature of a pluggable review UI, used instead of the Tk window (e.g. in tests).
 # Arguments: name crop, flag, OCR text, match score, roster, suggested name.
 # Returns the chosen roster name, or None to skip the record.
@@ -173,7 +177,8 @@ def _show_review_queue(daily_attendance: DailyAttendance,
     handwritten_spinbox.pack(side="left", padx=(0, 10))
     handwritten_step_label.pack(side="left")
 
-    ttk.Label(parent, text="Select the student's name:").pack(padx=12, pady=(4, 2))
+    select_name_label = ttk.Label(parent, text="Select the student's name:")
+    select_name_label.pack(padx=12, pady=(4, 2))
     selected_name = tk.StringVar()
     name_picker = ttk.Combobox(
         parent,
@@ -188,7 +193,7 @@ def _show_review_queue(daily_attendance: DailyAttendance,
     # Include the expected "LastName FirstName" format in both the toggle label
     # and the hint label above the entry box so operators enter consistent names.
     manual_mode_var = tk.BooleanVar(value=False)
-    manual_name_var = tk.StringVar()
+    manual_name_var = tk.StringVar(value=MANUAL_ENTRY_PLACEHOLDER)
     manual_toggle = ttk.Checkbutton(
         parent,
         text="Name not in list — enter manually (LastName FirstName)",
@@ -203,9 +208,23 @@ def _show_review_queue(daily_attendance: DailyAttendance,
     manual_entry = ttk.Entry(manual_frame, textvariable=manual_name_var, width=48)
     manual_entry.pack(pady=(2, 0))
 
+    def _clear_placeholder(_event: object = None) -> None:
+        """Clear the placeholder prompt when the operator clicks into the entry."""
+        if manual_name_var.get() == MANUAL_ENTRY_PLACEHOLDER:
+            manual_name_var.set("")
+
+    def _restore_placeholder(_event: object = None) -> None:
+        """Restore the placeholder prompt if the operator leaves the entry blank."""
+        if not manual_name_var.get().strip():
+            manual_name_var.set(MANUAL_ENTRY_PLACEHOLDER)
+
+    manual_entry.bind("<FocusIn>", _clear_placeholder)
+    manual_entry.bind("<FocusOut>", _restore_placeholder)
+
     # State shared by the nested callbacks below (they rebind it with nonlocal).
     current_review = 0  # index into review_records of the record on screen
     handwritten_names: list[str] = []  # names collected so far for the current handwritten crop
+    handwritten_count_confirmed = False  # True after operator clicks Next on the count step
     confirm_button: ttk.Button  # created after the callbacks that reference it
     current_photo: tk.PhotoImage | None = None
 
@@ -217,27 +236,57 @@ def _show_review_queue(daily_attendance: DailyAttendance,
             return 1
 
     def _active_name() -> str:
-        """Return the currently chosen roster name or stripped manual entry."""
+        """Return the currently chosen roster name or stripped manual entry.
+
+        Returns an empty string when manual mode is active and the entry still
+        contains only whitespace or the placeholder prompt, so placeholder text
+        is never accepted as a student name.
+        """
         if manual_mode_var.get():
-            return manual_name_var.get().strip()
+            entered = manual_name_var.get().strip()
+            if entered == MANUAL_ENTRY_PLACEHOLDER:
+                return ""
+            return entered
         return selected_name.get()
+
+    def _show_name_controls() -> None:
+        """Show the student name dropdown and manual-entry toggle above buttons."""
+        select_name_label.pack(before=buttons, padx=12, pady=(4, 2))
+        name_picker.pack(before=buttons, padx=12, pady=(0, 8))
+        manual_toggle.pack(before=buttons, padx=12, pady=(0, 4))
+
+    def _hide_name_controls() -> None:
+        """Hide all student name selection widgets during the count-selection step."""
+        select_name_label.pack_forget()
+        name_picker.pack_forget()
+        manual_toggle.pack_forget()
+        manual_frame.pack_forget()
 
     def update_confirm_state(_event: object = None) -> None:
         """Enable/disable inputs and the confirm button for the current state."""
         record = review_records[current_review]
-        is_zero_handwritten = record.is_handwritten and _get_handwritten_count() == 0
 
+        # Phase 1 for handwritten sections: operator only chooses the count and
+        # clicks Next (or Dismiss if 0) while viewing the review crop.
+        if record.is_handwritten and not handwritten_count_confirmed:
+            _hide_name_controls()
+            total = _get_handwritten_count()
+            if total == 0:
+                handwritten_step_label.configure(text="(No valid names)")
+                confirm_button.configure(state="normal", text="Dismiss (0 names)")
+            else:
+                handwritten_step_label.configure(text="")
+                confirm_button.configure(state="normal", text="Next")
+            return
+
+        # Phase 2 (or non-handwritten records): show name-selection controls.
+        _show_name_controls()
         if manual_mode_var.get():
-            manual_frame.pack(padx=12, pady=(0, 8))
+            manual_frame.pack(before=buttons, padx=12, pady=(0, 8))
             name_picker.configure(state="disabled")
         else:
             manual_frame.pack_forget()
-            name_picker.configure(state="disabled" if is_zero_handwritten else "readonly")
-
-        if is_zero_handwritten:
-            manual_toggle.configure(state="disabled")
-            confirm_button.configure(state="normal", text="Dismiss (0 names)")
-            return
+            name_picker.configure(state="readonly")
 
         manual_toggle.configure(state="normal")
         if record.is_handwritten and _get_handwritten_count() > len(handwritten_names) + 1:
@@ -254,12 +303,12 @@ def _show_review_queue(daily_attendance: DailyAttendance,
         if record.is_handwritten:
             total = _get_handwritten_count()
             handwritten_step_label.configure(
-                text=f"(Name {len(handwritten_names) + 1} of {total})" if total > 0 else "(No valid names)"
+                text=f"(Name {len(handwritten_names) + 1} of {total})"
             )
 
     def show_current_record() -> None:
         """Fill the window's labels, image and dropdown for the current record."""
-        nonlocal current_photo
+        nonlocal current_photo, handwritten_count_confirmed
         record = review_records[current_review]
         flag = record.match_flag
         ocr_name = record.ocr_name
@@ -280,12 +329,14 @@ def _show_review_queue(daily_attendance: DailyAttendance,
         current_photo = tk.PhotoImage(data=_encode_preview(crop), format="png")
         image_label.configure(image=current_photo)
 
-        # Show the count selector only for handwritten-name sections.
+        # For handwritten sections, start on Phase 1 (count selection) with the
+        # review crop visible and name controls hidden until the user clicks Next.
         handwritten_names.clear()
+        handwritten_count_confirmed = False
         if record.is_handwritten:
             handwritten_count_var.set("1")
             handwritten_spinbox.configure(state="normal")
-            handwritten_frame.pack(padx=12, pady=(0, 8))
+            handwritten_frame.pack(before=buttons, padx=12, pady=(0, 8))
         else:
             handwritten_frame.pack_forget()
 
@@ -293,7 +344,7 @@ def _show_review_queue(daily_attendance: DailyAttendance,
         suggested_name = record.matched_name
         selected_name.set(suggested_name if isinstance(suggested_name, str) else "")
         manual_mode_var.set(False)
-        manual_name_var.set("")
+        manual_name_var.set(MANUAL_ENTRY_PLACEHOLDER)
         update_confirm_state()
 
     def advance(selection: str | None = None) -> None:
@@ -321,15 +372,24 @@ def _show_review_queue(daily_attendance: DailyAttendance,
         show_current_record()
 
     def confirm() -> None:
-        """Accept the current selection or step through multi-name handwritten entry."""
+        """Handle Next (count confirmation) or name confirmation."""
+        nonlocal handwritten_count_confirmed
         record = review_records[current_review]
 
         if record.is_handwritten:
             total_names = _get_handwritten_count()
-            if total_names == 0:
-                # Operator confirmed there are no valid names in this crop.
-                _apply_handwritten_names(daily_attendance, record, [])
-                advance(None)
+            if not handwritten_count_confirmed:
+                if total_names == 0:
+                    # Operator confirmed there are no valid names in this crop.
+                    _apply_handwritten_names(daily_attendance, record, [])
+                    advance(None)
+                    return
+
+                # Transition from Phase 1 (count selection) to Phase 2 (name entry)
+                # while keeping the handwritten crop image visible.
+                handwritten_count_confirmed = True
+                handwritten_spinbox.configure(state="disabled")
+                update_confirm_state()
                 return
 
             chosen = _active_name()
@@ -340,12 +400,9 @@ def _show_review_queue(daily_attendance: DailyAttendance,
 
             handwritten_names.append(chosen)
             if len(handwritten_names) < total_names:
-                # Lock the count once sub-stepping begins so the target total
-                # stays consistent while the operator enters remaining names.
-                handwritten_spinbox.configure(state="disabled")
                 selected_name.set("")
                 manual_mode_var.set(False)
-                manual_name_var.set("")
+                manual_name_var.set(MANUAL_ENTRY_PLACEHOLDER)
                 update_confirm_state()
                 return
 
@@ -401,7 +458,7 @@ def review_flagged_records(daily_attendance: DailyAttendance,
 
     Raises:
         ValueError: If the roster is empty, a flagged record has no image crop,
-            or a dialog returns a name that is not in the roster.
+            or a dialog returns a blank string or the placeholder prompt.
     """
     # Create list of records that are flagged for review
     # needs_review is True for flagged records that haven't been resolved yet
@@ -457,10 +514,11 @@ def review_flagged_records(daily_attendance: DailyAttendance,
         if selection is None:
             continue
 
-        if selection not in roster:
-            raise ValueError(f"Selected name is not present in the roster: {selection}")
+        cleaned_selection = selection.strip()
+        if not cleaned_selection or cleaned_selection == MANUAL_ENTRY_PLACEHOLDER:
+            raise ValueError("Selected name cannot be blank or placeholder text")
 
-        record.matched_name = selection
+        record.matched_name = cleaned_selection
         record.match_flag = RESOLVED_MANUALLY_FLAG
 
         # drop crop after review and set reviewed to True
