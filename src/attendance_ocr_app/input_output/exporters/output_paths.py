@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 OUTPUT_DIR = Path(__file__).resolve().parents[4] / "excel_output"
-AUDIT_OUTPUT_DIR = Path(__file__).resolve().parents[4] / "data_auditing"
+AUDIT_OUTPUT_DIR = OUTPUT_DIR / "data_auditing"
 
 
 def build_excel_output(folder_path: Path, run_time: datetime | None = None) -> Path:

@@ -26,7 +26,7 @@ def test_excel_output_stays_in_project_root():
 
     project_root = Path(__file__).resolve().parents[2]
     assert OUTPUT_DIR == project_root / "excel_output"
-    assert AUDIT_OUTPUT_DIR == project_root / "data_auditing"
+    assert AUDIT_OUTPUT_DIR == project_root / "excel_output" / "data_auditing"
 
 
 def test_updater_compatibility_and_version_file():
