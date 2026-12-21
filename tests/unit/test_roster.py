@@ -9,7 +9,10 @@ from attendance_ocr_app.input_output.loaders import roster_loader as roster
 
 @pytest.fixture(autouse=True)
 def _disable_synthetic_roster_override(monkeypatch):
+    """Isolate roster unit tests from local .env overrides."""
     monkeypatch.setattr(roster, "SYNTHETIC_ROSTER_PATH", None)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("ROSTER_DB_PATH", raising=False)
 
 
 class FakeResult:

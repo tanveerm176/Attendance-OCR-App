@@ -9,9 +9,11 @@ from typing import Iterator, Literal
 import psycopg
 from dotenv import load_dotenv
 
-load_dotenv()
+from attendance_ocr_app.utilities.app_paths import get_app_root
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = get_app_root()
+load_dotenv(PROJECT_ROOT / ".env")
+
 SQLITE_DB_PATH = PROJECT_ROOT / "data" / "student_roster.sqlite"
 DATABASE_URL_ENV = "DATABASE_URL"
 

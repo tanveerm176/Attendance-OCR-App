@@ -17,11 +17,11 @@ import sys
 import cv2
 import numpy as np
 
+from attendance_ocr_app.utilities.app_paths import get_app_root
+
 PACKAGE_LOGGER_NAME = "attendance_ocr_app"
 
-_package_root = Path(__file__).resolve().parents[2]
-if _package_root.name == "src":
-    _package_root = _package_root.parent
+_package_root = get_app_root()
 
 DEFAULT_LOG_DIR = _package_root / "logs"
 DEFAULT_LOG_FILE = DEFAULT_LOG_DIR / "attendance_ocr.log"

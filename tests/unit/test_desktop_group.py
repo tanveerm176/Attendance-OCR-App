@@ -1,6 +1,10 @@
 from pathlib import Path
+import sys
+
+from openpyxl import Workbook
 
 from attendance_ocr_app import desktop
+from attendance_ocr_app.utilities import app_paths
 from attendance_ocr_app.data_models.attendance_schema import (
     AttendanceBatch,
     AttendanceRecord,
@@ -224,3 +228,53 @@ def test_prompt_for_pdf_folder_returns_none_when_no_pdfs_and_cancelled(tmp_path,
     assert desktop.prompt_for_pdf_folder() is None
     assert len(popup_calls) == 1
     assert popup_calls[0]["title"] == "No PDFs Found"
+
+
+def test_get_app_root_uses_executable_dir_when_frozen(tmp_path, monkeypatch):
+    """Verify get_app_root resolves next to sys.executable in PyInstaller builds."""
+    fake_exe = tmp_path / "dist" / "main.exe"
+    monkeypatch.setattr(app_paths.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(app_paths.sys, "executable", str(fake_exe))
+
+    assert app_paths.get_app_root() == fake_exe.resolve().parent
+
+
+def test_ensure_roster_database_ready_initializes_and_imports_crosswalk(tmp_path, monkeypatch):
+    """Verify missing SQLite DB prompts user, initializes DB, and imports crosswalk."""
+    db_path = tmp_path / "data" / "student_roster.sqlite"
+    xlsx_path = tmp_path / "crosswalk.xlsx"
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    ws.append(["DYCD ID", "DYCD Name", "Internal Roster Name", "Group"])
+    ws.append(["REG-001", "Official One", "Jordan A", "SONYC1"])
+    wb.save(xlsx_path)
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr(desktop.roster_loader, "SYNTHETIC_ROSTER_PATH", None)
+    monkeypatch.setattr(desktop, "resolve_roster_db_path", lambda: db_path)
+    monkeypatch.setattr(desktop.messagebox, "askyesno", lambda **_kwargs: True)
+    monkeypatch.setattr(desktop.filedialog, "askopenfilename", lambda **_kwargs: str(xlsx_path))
+    info_calls = []
+    monkeypatch.setattr(desktop.messagebox, "showinfo", lambda **kwargs: info_calls.append(kwargs))
+
+    assert desktop.ensure_roster_database_ready() is True
+    assert db_path.is_file()
+    assert len(info_calls) == 1
+
+    # Confirm build_roster can immediately read the newly imported student.
+    monkeypatch.setenv("ROSTER_DB_PATH", str(db_path))
+    assert desktop.build_roster(group_name="SONYC1") == ["Jordan A"]
+
+
+def test_ensure_roster_database_ready_returns_false_when_declined(tmp_path, monkeypatch):
+    """Verify declining the first-run DB initialization returns False without creating DB."""
+    db_path = tmp_path / "missing.sqlite"
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr(desktop.roster_loader, "SYNTHETIC_ROSTER_PATH", None)
+    monkeypatch.setattr(desktop, "resolve_roster_db_path", lambda: db_path)
+    monkeypatch.setattr(desktop.messagebox, "askyesno", lambda **_kwargs: False)
+
+    assert desktop.ensure_roster_database_ready() is False
+    assert not db_path.exists()

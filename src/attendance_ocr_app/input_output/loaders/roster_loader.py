@@ -20,12 +20,9 @@ from attendance_ocr_app.database import (
     is_postgresql_configured,
     sql_placeholder,
 )
+from attendance_ocr_app.utilities.app_paths import get_app_root
 
-# Resolve the repository root in both a source checkout (where the package is
-# under ``src``) and an editable installation of the package.
-_package_root = Path(__file__).resolve().parents[3]
-if _package_root.name == "src":
-    _package_root = _package_root.parent
+_package_root = get_app_root()
 
 # The database is local application data and is intentionally not bundled with
 # the source package or committed to the repository.
@@ -38,11 +35,11 @@ SYNTHETIC_ROSTER_PATH: Path | None = None
 # SYNTHETIC_ROSTER_PATH = _package_root / "data" / "attendance_scans_synthetic" / "SONYC1" / "Synthetic_Roster.txt"
 
 
-def _resolve_roster_db_path() -> Path:
+def resolve_roster_db_path() -> Path:
     """Return the SQLite roster database path, honoring ``ROSTER_DB_PATH`` if set.
 
     When the ``ROSTER_DB_PATH`` environment variable (or ``.env`` entry) is
-    non-empty, relative paths are resolved against the repository root so
+    non-empty, relative paths are resolved against the application root so
     settings like ``ROSTER_DB_PATH=data/synthetic_student_roster.sqlite`` work
     from any working directory. Otherwise, the module-level ``ROSTER_DB_PATH``
     default is returned.
@@ -54,6 +51,9 @@ def _resolve_roster_db_path() -> Path:
             return _package_root / configured
         return configured
     return ROSTER_DB_PATH
+
+
+_resolve_roster_db_path = resolve_roster_db_path
 
 
 def build_roster(

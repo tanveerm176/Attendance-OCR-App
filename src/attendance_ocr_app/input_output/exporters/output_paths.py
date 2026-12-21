@@ -3,8 +3,10 @@
 from datetime import datetime
 from pathlib import Path
 
+from attendance_ocr_app.utilities.app_paths import get_app_root
 
-OUTPUT_DIR = Path(__file__).resolve().parents[4] / "excel_output"
+
+OUTPUT_DIR = get_app_root() / "excel_output"
 DATA_ENTRY_OUTPUT_DIR = OUTPUT_DIR / "data_entry"
 AUDIT_OUTPUT_DIR = OUTPUT_DIR / "data_auditing"
 

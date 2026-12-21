@@ -92,6 +92,7 @@ class ProgressWindow:
         folder_selector: Callable[..., Path | None],
         pdf_finder: Callable[[Path], list[Path]],
         roster_loader: Callable[..., Sequence[str]],
+        roster_initializer: Callable[..., bool] | None = None,
         pipeline_factory: Callable[[Sequence[str]], object],
         folder_processor: Callable[..., AttendanceBatch],
         review_runner: Callable[..., None],
@@ -105,6 +106,7 @@ class ProgressWindow:
         self.no_export = no_export
         self.folder_selector = folder_selector
         self.pdf_finder = pdf_finder
+        self.roster_initializer = roster_initializer
         self.roster_loader = roster_loader
         self.pipeline_factory = pipeline_factory
         self.folder_processor = folder_processor
@@ -306,6 +308,17 @@ class ProgressWindow:
 
         try:
             pdf_count = len(self.pdf_finder(selected))
+            if self.roster_initializer is not None:
+                ready = (
+                    self.roster_initializer(parent=self.root)
+                    if _accepts_parent(self.roster_initializer)
+                    else self.roster_initializer()
+                )
+                if not ready:
+                    self._status_label.configure(
+                        text="Roster database setup was cancelled. Select a folder or configure .env to continue."
+                    )
+                    return
             self.roster = list(self.roster_loader(group_name=selected.name))
         except Exception as exc:
             logger.exception("Setup failed: %s", exc)

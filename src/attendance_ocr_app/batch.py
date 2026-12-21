@@ -21,8 +21,9 @@ from attendance_ocr_app.input_output.exporters.output_paths import (
 )
 from attendance_ocr_app.input_output.loaders.roster_loader import build_roster
 from attendance_ocr_app.ocr_core.config import PipelineConfig
+from attendance_ocr_app.utilities.app_paths import get_app_root
 
-load_dotenv()
+load_dotenv(get_app_root() / ".env")
 
 from attendance_ocr_app.ocr_core.pipeline import OCRPipeline
 from attendance_ocr_app.data_models.attendance_schema import (

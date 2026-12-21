@@ -1,7 +1,11 @@
 """Run attendance OCR for a selected folder and export the combined results."""
 
 from dotenv import load_dotenv
-load_dotenv()  # populates os.environ from .env, before anything else runs
+
+from attendance_ocr_app.utilities.app_paths import get_app_root
+
+_package_root = get_app_root()
+load_dotenv(_package_root / ".env")  # populates os.environ from .env, before anything else runs
 
 import argparse
 import logging
@@ -15,9 +19,18 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
+from attendance_ocr_app.database import is_postgresql_configured
 from attendance_ocr_app.ocr_core.config import PipelineConfig
 from attendance_ocr_app.ocr_core.pipeline import OCRPipeline
-from attendance_ocr_app.input_output.loaders.roster_loader import build_roster
+from attendance_ocr_app.input_output.loaders import roster_loader
+from attendance_ocr_app.input_output.loaders.crosswalk_importer import (
+    import_crosswalk_file,
+    initialize_roster_database,
+)
+from attendance_ocr_app.input_output.loaders.roster_loader import (
+    build_roster,
+    resolve_roster_db_path,
+)
 from attendance_ocr_app.input_output.exporters.excel_exporter import (
     export_attendance,
     export_audit_attendance,
@@ -42,10 +55,60 @@ from attendance_ocr_app.utilities.reporting import (
 
 logger = logging.getLogger(__name__)
 
-_package_root = Path(__file__).resolve().parents[1]
-if _package_root.name == "src":
-    _package_root = _package_root.parent
 DEFAULT_INPUT_DIR = _package_root / "data"
+
+
+def ensure_roster_database_ready(parent: tk.Misc | None = None) -> bool:
+    """Ensure a roster database exists, guiding first-time users through setup.
+
+    If PostgreSQL is configured, a text-file override is active, or the SQLite
+    database already exists, returns ``True`` immediately. Otherwise, prompts
+    the user to initialize the local SQLite database and select a crosswalk
+    ``.xlsx`` workbook to populate it.
+    """
+    if roster_loader.SYNTHETIC_ROSTER_PATH is not None or is_postgresql_configured():
+        return True
+
+    db_path = resolve_roster_db_path()
+    if db_path.is_file():
+        return True
+
+    should_init = messagebox.askyesno(
+        title="Student Roster Database Not Found",
+        message=(
+            f"No student roster database was found at:\n{db_path}\n\n"
+            "Would you like to initialize the SQLite database and select your "
+            "DYCD Crosswalk Excel file (.xlsx) now?"
+        ),
+        parent=parent,
+    )
+    if not should_init:
+        return False
+
+    crosswalk_file = filedialog.askopenfilename(
+        title="Select Student Crosswalk Excel Workbook",
+        filetypes=[("Excel Workbooks", "*.xlsx"), ("All files", "*.*")],
+        parent=parent,
+    )
+    if not crosswalk_file:
+        return False
+
+    initialize_roster_database(db_path=db_path)
+    imported_count = import_crosswalk_file(Path(crosswalk_file), db_path=db_path)
+    logger.info(
+        "Initialized roster database at %s and imported %d student(s).",
+        db_path,
+        imported_count,
+    )
+    messagebox.showinfo(
+        title="Roster Database Ready",
+        message=(
+            f"Initialized student database and imported {imported_count} student(s).\n"
+            f"Database location: {db_path}"
+        ),
+        parent=parent,
+    )
+    return True
 
 
 def _find_pdf_paths(folder_path: Path) -> list[Path]:
@@ -237,6 +300,7 @@ def run_desktop_wizard(
         no_export=no_export,
         folder_selector=prompt_for_pdf_folder,
         pdf_finder=_find_pdf_paths,
+        roster_initializer=ensure_roster_database_ready,
         roster_loader=build_roster,
         pipeline_factory=lambda roster: OCRPipeline(
             config=PipelineConfig(roster=list(roster), ocr_workers=workers)
