@@ -11,6 +11,7 @@ build
 dist
 attendance-scans
 /excel_output
+/data_auditing
 data
 tests
 !src/attendance_ocr_app/input_output/exporters

@@ -15,8 +15,14 @@ from tkinter import filedialog, messagebox
 from attendance_ocr_app.ocr_core.config import PipelineConfig
 from attendance_ocr_app.ocr_core.pipeline import OCRPipeline
 from attendance_ocr_app.input_output.loaders.roster_loader import build_roster
-from attendance_ocr_app.input_output.exporters.excel_exporter import export_attendance
-from attendance_ocr_app.input_output.exporters.output_paths import build_excel_output
+from attendance_ocr_app.input_output.exporters.excel_exporter import (
+    export_attendance,
+    export_audit_attendance,
+)
+from attendance_ocr_app.input_output.exporters.output_paths import (
+    build_audit_excel_output,
+    build_excel_output,
+)
 from attendance_ocr_app.user_interface.gui.manual_review import review_flagged_records
 from attendance_ocr_app.data_models.attendance_schema import AttendanceBatch, DailyAttendance
 
@@ -125,7 +131,9 @@ def main():
     )
 
     output_path = build_excel_output(attendance_batch.source_folder)
+    audit_output_path = build_audit_excel_output(output_path)
     export_attendance(attendance_batch, output_path)
+    export_audit_attendance(attendance_batch, audit_output_path)
 
 
     # print(f"Done - {len(df)} rows written to {output_path}")

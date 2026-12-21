@@ -29,16 +29,35 @@ def test_desktop_loads_roster_for_selected_folder(tmp_path, monkeypatch):
         "process_pdf_folder",
         lambda folder, pipeline, review_callback: batch,
     )
+    export_calls = []
     monkeypatch.setattr(
         desktop,
         "build_excel_output",
-        lambda folder: Path("output.xlsx"),
+        lambda folder: tmp_path / "output.xlsx",
     )
-    monkeypatch.setattr(desktop, "export_attendance", lambda batch, path: None)
+    monkeypatch.setattr(
+        desktop,
+        "build_audit_excel_output",
+        lambda path: tmp_path / "data_auditing" / f"{path.stem}_audit{path.suffix}",
+    )
+    monkeypatch.setattr(
+        desktop,
+        "export_attendance",
+        lambda batch, path: export_calls.append(("data_entry", path)),
+    )
+    monkeypatch.setattr(
+        desktop,
+        "export_audit_attendance",
+        lambda batch, path: export_calls.append(("audit", path)),
+    )
 
     desktop.main()
 
     assert roster_calls == [{"group_name": "SONYC2"}]
+    assert export_calls == [
+        ("data_entry", tmp_path / "output.xlsx"),
+        ("audit", tmp_path / "data_auditing" / "output_audit.xlsx"),
+    ]
 
 
 def test_prompt_for_pdf_folder_opens_in_repo_data_dir(tmp_path, monkeypatch):

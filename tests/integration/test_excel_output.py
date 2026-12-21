@@ -4,7 +4,10 @@ from pathlib import Path
 import pytest
 from openpyxl import load_workbook
 
-from attendance_ocr_app.input_output.exporters.excel_exporter import export_attendance
+from attendance_ocr_app.input_output.exporters.excel_exporter import (
+    export_attendance,
+    export_audit_attendance,
+)
 from attendance_ocr_app.data_models.attendance_schema import AttendanceBatch, AttendanceRecord, DailyAttendance
 
 
@@ -114,3 +117,47 @@ def test_export_attendance_rejects_missing_sheet_date(tmp_path):
     )
     with pytest.raises(ValueError, match="without a date"):
         export_attendance(batch, tmp_path / "attendance.xlsx")
+
+
+def test_export_audit_attendance_concatenates_all_dates_into_single_sheet(tmp_path):
+    audit_path = tmp_path / "attendance_audit.xlsx"
+    batch = AttendanceBatch(
+        source_folder=tmp_path,
+        attendance_group=None,
+        attendance_sheets=[
+            DailyAttendance(tmp_path / "a.pdf", datetime(2026, 10, 2), records=[
+                make_record("A", matched="Student A"),
+            ]),
+            DailyAttendance(tmp_path / "b.pdf", datetime(2026, 9, 15), records=[
+                make_record("B", attendance="Absent", matched="Student B"),
+            ]),
+            DailyAttendance(tmp_path / "c.pdf", datetime(2026, 10, 2, 15, 30), records=[
+                make_record("C", matched="Student C", score=70.0, flag="Low Match - Needs Review"),
+            ]),
+        ],
+    )
+
+    export_audit_attendance(batch, audit_path)
+
+    workbook = load_workbook(audit_path, data_only=False)
+    assert workbook.sheetnames == ["All Dates"]
+    worksheet = workbook["All Dates"]
+    assert list(worksheet.values) == [
+        (
+            "Date",
+            "OCR Raw",
+            "Attendance Status",
+            "OCR Cleaned",
+            "Matched Name",
+            "Matched Score",
+            "Flag",
+        ),
+        (datetime(2026, 9, 15), "B", "Absent", "B", "Student B", 100.0, "Strong Match"),
+        (datetime(2026, 10, 2), "A", "Present", "A", "Student A", 100.0, "Strong Match"),
+        (datetime(2026, 10, 2), "C", "Present", "C", "Student C", 70.0, "Low Match - Needs Review"),
+    ]
+    assert worksheet["A2"].number_format == "MM/DD/YYYY"
+    assert worksheet["A3"].number_format == "MM/DD/YYYY"
+    assert worksheet["A2"].fill.fgColor.rgb == "00DA9694"
+    assert worksheet["A3"].fill.fgColor.rgb == "008DB4E2"
+    assert worksheet["A4"].fill.fgColor.rgb == "00FFC000"

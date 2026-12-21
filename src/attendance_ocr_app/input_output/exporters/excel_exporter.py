@@ -22,44 +22,15 @@ SOURCE_PDF_PATH_COLUMN = "source_pdf_path"
 SOURCE_PDF_PATH_HEADER = "Source PDF Path"
 
 
-def export_attendance(attendance_batch: AttendanceBatch, output_path: Path) -> None:
-
-    
-    # Tuples are immutable and use less memory for dictionaries
-    # student_rows = ((
-    #         record.record_index,
-    #         sheet.sheet_date,
-    #         record.ocr_name,
-    #         record.cleaned_name,
-    #         record.matched_name,
-    #         record.match_score,
-    #         record.match_flag,
-    #         record.attendance_status
-    # )
-    #     for sheet in attendance_batch.attendance_sheets
-    #     for record in sheet.records
-    # )
-
-    # student_columns = [
-    #     "Date",
-    #     "ocr_raw",
-    #     "cleaned_name",
-    #     "matched_name",
-    #     "matched_score",
-    #     "flag",
-    #     "attendance"
-    #     ]
-
-    # df = pd.DataFrame(student_rows, student_columns)
-
+def _build_attendance_dataframe(attendance_batch: AttendanceBatch) -> pd.DataFrame:
     columns = {
-    "Date": [],
-    "ocr_raw": [],
-    "cleaned_name": [],
-    "matched_name": [],
-    "matched_score": [],
-    "flag": [],
-    "attendance": [],
+        "Date": [],
+        "ocr_raw": [],
+        "cleaned_name": [],
+        "matched_name": [],
+        "matched_score": [],
+        "flag": [],
+        "attendance": [],
     }
     include_source_paths = any(
         sheet.source_pdf_display_path is not None
@@ -84,7 +55,6 @@ def export_attendance(attendance_batch: AttendanceBatch, output_path: Path) -> N
 
     df = pd.DataFrame(columns)
 
-
     if "Date" not in df.columns:
         raise ValueError("Attendance data must contain a 'Date' column")
     if df.empty:
@@ -105,6 +75,35 @@ def export_attendance(attendance_batch: AttendanceBatch, output_path: Path) -> N
     if attendance["Date"].isna().any():
         raise ValueError("Attendance data contains rows without a date")
 
+    return attendance
+
+
+def _write_attendance_worksheet(
+    writer: pd.ExcelWriter,
+    sheet_name: str,
+    sheet_df: pd.DataFrame,
+) -> Worksheet:
+    sheet_df.to_excel(writer, sheet_name=sheet_name, index=False)
+
+    date_column = sheet_df.columns.get_loc("Date") + 1
+    worksheet = writer.sheets[sheet_name]
+    for row in worksheet.iter_rows(
+        min_row=2,
+        min_col=date_column,
+        max_col=date_column,
+        max_row=worksheet.max_row,
+    ):
+        row[0].number_format = "MM/DD/YYYY"
+    format_attendance_worksheet(worksheet)
+    if SOURCE_PDF_PATH_HEADER in sheet_df.columns:
+        _merge_source_pdf_paths(worksheet)
+    return worksheet
+
+
+def export_attendance(attendance_batch: AttendanceBatch, output_path: Path) -> None:
+    """Export attendance records grouped into one worksheet per date."""
+    attendance = _build_attendance_dataframe(attendance_batch)
+
     with pd.ExcelWriter(
         output_path,
         engine="openpyxl",
@@ -114,20 +113,7 @@ def export_attendance(attendance_batch: AttendanceBatch, output_path: Path) -> N
         for sheet_date, date_df in attendance.groupby("Date", sort=True):
             # Excel worksheet names cannot contain "/", so use hyphens here.
             sheet_name = sheet_date.strftime("%m-%d-%Y")
-            date_df.to_excel(writer, sheet_name=sheet_name, index=False)
-
-            date_column = date_df.columns.get_loc("Date") + 1
-            worksheet = writer.sheets[sheet_name]
-            for row in worksheet.iter_rows(
-                min_row=2,
-                min_col=date_column,
-                max_col=date_column,
-                max_row=worksheet.max_row,
-            ):
-                row[0].number_format = "MM/DD/YYYY"
-            format_attendance_worksheet(worksheet)
-            if SOURCE_PDF_PATH_HEADER in date_df.columns:
-                _merge_source_pdf_paths(worksheet)
+            _write_attendance_worksheet(writer, sheet_name, date_df)
 
         worksheets = list(writer.sheets.values())
         column_count = max(worksheet.max_column for worksheet in worksheets)
@@ -141,6 +127,20 @@ def export_attendance(attendance_batch: AttendanceBatch, output_path: Path) -> N
             )
             for worksheet in worksheets:
                 worksheet.column_dimensions[column_letter].width = shared_width
+
+
+def export_audit_attendance(attendance_batch: AttendanceBatch, output_path: Path) -> None:
+    """Export all attendance records concatenated into a single audit worksheet."""
+    attendance = _build_attendance_dataframe(attendance_batch)
+    sorted_attendance = attendance.sort_values("Date", kind="mergesort")
+
+    with pd.ExcelWriter(
+        output_path,
+        engine="openpyxl",
+        date_format="MM/DD/YYYY",
+        datetime_format="MM/DD/YYYY",
+    ) as writer:
+        _write_attendance_worksheet(writer, "All Dates", sorted_attendance)
 
 
 def _merge_source_pdf_paths(worksheet: Worksheet) -> None:

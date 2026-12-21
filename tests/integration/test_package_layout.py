@@ -19,10 +19,14 @@ def test_default_roster_database_stays_at_project_root():
 
 
 def test_excel_output_stays_in_project_root():
-    from attendance_ocr_app.input_output.exporters.output_paths import OUTPUT_DIR
+    from attendance_ocr_app.input_output.exporters.output_paths import (
+        AUDIT_OUTPUT_DIR,
+        OUTPUT_DIR,
+    )
 
     project_root = Path(__file__).resolve().parents[2]
     assert OUTPUT_DIR == project_root / "excel_output"
+    assert AUDIT_OUTPUT_DIR == project_root / "data_auditing"
 
 
 def test_updater_compatibility_and_version_file():

@@ -165,6 +165,11 @@ def test_run_batch_creates_workbook_with_host_source_paths(tmp_path, monkeypatch
     monkeypatch.setattr(batch_cli, "build_roster", fake_build_roster)
     monkeypatch.setattr(batch_cli, "OCRPipeline", lambda config: FakePipeline())
     monkeypatch.setattr(batch_cli, "build_excel_output", lambda folder: output_path)
+    audit_dir = tmp_path / "data_auditing"
+    monkeypatch.setattr(
+        "attendance_ocr_app.input_output.exporters.output_paths.AUDIT_OUTPUT_DIR",
+        audit_dir,
+    )
 
     result = batch_cli.run_batch(
         input_dir, source_path_root=r"C:\Attendance\Input"
@@ -176,6 +181,13 @@ def test_run_batch_creates_workbook_with_host_source_paths(tmp_path, monkeypatch
     assert worksheet["B2"].value == "sheet"
     assert worksheet["H2"].value == "sheet.pdf"
     assert worksheet["H2"].hyperlink.target == "file:///C:/Attendance/Input/sheet.pdf"
+
+    audit_path = audit_dir / "attendance_audit.xlsx"
+    assert audit_path.is_file()
+    audit_sheet = load_workbook(audit_path)["All Dates"]
+    assert audit_sheet["B2"].value == "sheet"
+    assert audit_sheet["H2"].value == "sheet.pdf"
+    assert audit_sheet["H2"].hyperlink.target == "file:///C:/Attendance/Input/sheet.pdf"
 
 
 def test_run_batch_uses_explicit_text_roster_without_folder_group(tmp_path, monkeypatch):
@@ -194,6 +206,10 @@ def test_run_batch_uses_explicit_text_roster_without_folder_group(tmp_path, monk
     monkeypatch.setattr(batch_cli, "build_roster", fake_build_roster)
     monkeypatch.setattr(batch_cli, "OCRPipeline", lambda config: FakePipeline())
     monkeypatch.setattr(batch_cli, "build_excel_output", lambda folder: output_path)
+    monkeypatch.setattr(
+        "attendance_ocr_app.input_output.exporters.output_paths.AUDIT_OUTPUT_DIR",
+        tmp_path / "data_auditing",
+    )
 
     batch_cli.run_batch(input_dir, roster_path=roster_path)
 
