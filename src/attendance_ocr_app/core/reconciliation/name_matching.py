@@ -16,7 +16,7 @@ def clean_ocr_name(name: str) -> str:
     cleaned_name = re.sub(r'[^a-zA-Z\s\-\']', '', name).strip()
     cleaned_spaces_name = re.sub(r'\s+', ' ', cleaned_name).strip()
     return cleaned_spaces_name
-
+    
 
 def fuzzy_match_names(df: pd.DataFrame, roster: list[str], name_col: str = "ocr_raw", 
                       threshold: int = 80, low_match_floor: int = 30) -> pd.DataFrame:

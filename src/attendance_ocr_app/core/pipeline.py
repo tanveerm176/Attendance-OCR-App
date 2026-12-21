@@ -5,7 +5,7 @@ from pathlib import Path
 from attendance_ocr_app.core.pdf_ingestion import render, rotate, deskew
 from attendance_ocr_app.core.segmentation import table_detection, cropping, date_detection
 from attendance_ocr_app.core.ocr import text_extraction, attendance_classification
-from attendance_ocr_app.core.reconciliation import reconciliation
+from attendance_ocr_app.core.reconciliation import name_matching
 
 from attendance_ocr_app.core.config import PipelineConfig
 from attendance_ocr_app.core.constants import WRITTEN_NAME_MARKER, NEED_MANUAL_ENTRY_FLAG
@@ -170,7 +170,7 @@ class OCRPipeline:
                 attendance_status = attendance_classification.classify_attendance(attendance_crop_rgb)
 
                 # Pass each OCR Name for Fuzzy-Matching and Flagging 
-                clean_name, match_name, match_score, match_flag = reconciliation.match_name(ocr_name, attendance_status, 
+                clean_name, match_name, match_score, match_flag = name_matching.match_name(ocr_name, attendance_status, 
                                           cfg.roster, cfg.fuzzy_match_threshold, cfg.low_match_floor)
 
                 # Verify attendance_status is one of the Lieterals
