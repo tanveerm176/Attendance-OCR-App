@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from attendance_ocr_app import desktop
-from attendance_ocr_app.models.attendance import AttendanceBatch
+from attendance_ocr_app.data_models.attendance import AttendanceBatch
 
 
 def test_desktop_loads_roster_for_selected_folder(tmp_path, monkeypatch):

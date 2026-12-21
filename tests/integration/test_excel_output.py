@@ -5,7 +5,7 @@ import pytest
 from openpyxl import load_workbook
 
 from attendance_ocr_app.input_output.output.excel import export_attendance
-from attendance_ocr_app.models.attendance import AttendanceBatch, AttendanceRecord, DailyAttendance
+from attendance_ocr_app.data_models.attendance import AttendanceBatch, AttendanceRecord, DailyAttendance
 
 
 def make_record(name, attendance="Present", cleaned=None, matched=None,

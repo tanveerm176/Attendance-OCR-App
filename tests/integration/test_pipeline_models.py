@@ -5,7 +5,7 @@ import numpy as np
 
 from attendance_ocr_app.ocr_core import pipeline as pipeline_module
 from attendance_ocr_app.ocr_core.config import PipelineConfig
-from attendance_ocr_app.models.attendance import AttendanceRecord
+from attendance_ocr_app.data_models.attendance import AttendanceRecord
 from attendance_ocr_app.ocr_core.pipeline import OCRPipeline
 
 

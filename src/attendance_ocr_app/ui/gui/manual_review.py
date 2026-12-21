@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import tkinter as tk
 from tkinter import ttk
-from attendance_ocr_app.models.attendance import DailyAttendance, AttendanceRecord
+from attendance_ocr_app.data_models.attendance import DailyAttendance, AttendanceRecord
 
 from attendance_ocr_app.ocr_core.constants import RESOLVED_MANUALLY_FLAG
 

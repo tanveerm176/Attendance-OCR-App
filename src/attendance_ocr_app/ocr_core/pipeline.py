@@ -12,7 +12,7 @@ from attendance_ocr_app.ocr_core.constants import WRITTEN_NAME_MARKER, NEED_MANU
 from attendance_ocr_app.ocr_core.exceptions import TableDetectionError
 import matplotlib.pyplot as plt
 import matplotlib.image as mpimg
-from attendance_ocr_app.models.attendance import DailyAttendance, AttendanceRecord
+from attendance_ocr_app.data_models.attendance import DailyAttendance, AttendanceRecord
 from attendance_ocr_app.ocr_core.constants import REVIEW_FLAGS
 
 

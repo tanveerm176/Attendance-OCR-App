@@ -16,7 +16,7 @@ from attendance_ocr_app.ocr_core.config import PipelineConfig
 load_dotenv()
 
 from attendance_ocr_app.ocr_core.pipeline import OCRPipeline
-from attendance_ocr_app.models.attendance import AttendanceBatch
+from attendance_ocr_app.data_models.attendance import AttendanceBatch
 
 
 def _source_pdf_path(
