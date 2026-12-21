@@ -14,6 +14,10 @@ class TableDetectionError(OCRPipelineError):
     """Raised when the page grid cannot be detected reliably."""
 
 
+class SkewTooLargeError(OCRPipelineError):
+    """Raised when a page's detected skew exceeds the maximum allowed angle."""
+
+
 class OCRExtractionError(OCRPipelineError):
     """Raised when a cell OCR result is empty or unusable."""
 

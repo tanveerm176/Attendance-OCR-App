@@ -27,6 +27,10 @@ class PipelineConfig:
     fuzzy_match_threshold: int = 80
     low_match_floor: int = 30
 
+    # Maximum absolute skew angle (in degrees) allowed before a page is
+    # immediately rejected instead of attempting deskewing and table detection.
+    max_skew_angle: float = 10.0
+
     # Number of worker threads for per-row Tesseract OCR.
     # 1 = sequential (deterministic for tests); >1 = ThreadPoolExecutor parallelism.
     ocr_workers: int = 4

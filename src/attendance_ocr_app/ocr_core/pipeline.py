@@ -15,7 +15,11 @@ from attendance_ocr_app.ocr_core.constants import (
     NEED_MANUAL_ENTRY_FLAG,
     WRITTEN_NAME_MARKER,
 )
-from attendance_ocr_app.ocr_core.exceptions import TableDetectionError
+from attendance_ocr_app.ocr_core.exceptions import (
+    OCRPipelineError,
+    SkewTooLargeError,
+    TableDetectionError,
+)
 import numpy as np
 from attendance_ocr_app.data_models.attendance_schema import (
     AttendanceRecord,
@@ -74,15 +78,23 @@ class OCRPipeline:
                     img_index, img_rgb, pdf_name=pdf_path.name
                 )
             except Exception as exc:
-                # Catch any page-level failure (e.g., missing table lines,
-                # unparseable date, OpenCV error) so one bad page does not
-                # crash the rest of the PDF or lose earlier pages.
-                logger.exception(
-                    "Skipping page %d of %s: %s",
-                    img_index + 1,
-                    pdf_path.name,
-                    exc,
-                )
+                # Expected pipeline rejections (e.g., excessive skew or missing
+                # table lines) are logged cleanly without a noisy traceback;
+                # unexpected bugs still log the full stack trace.
+                if isinstance(exc, OCRPipelineError):
+                    logger.error(
+                        "Skipping page %d of %s: %s",
+                        img_index + 1,
+                        pdf_path.name,
+                        exc,
+                    )
+                else:
+                    logger.exception(
+                        "Skipping page %d of %s: %s",
+                        img_index + 1,
+                        pdf_path.name,
+                        exc,
+                    )
                 save_debug_image(
                     img_rgb,
                     pdf_name=pdf_path.name,
@@ -127,6 +139,8 @@ class OCRPipeline:
             with a date header, or ``None`` otherwise.
 
         Raises:
+            SkewTooLargeError: If the detected page skew exceeds
+                ``cfg.max_skew_angle`` degrees.
             TableDetectionError: If the table does not have enough detected
                 vertical or horizontal lines to locate columns or rows.
             ValueError: If date parsing fails or attendance classification
@@ -147,6 +161,15 @@ class OCRPipeline:
 
         # --- Stage 1.5: PDF Deskew ---
         img_skew_angle = deskew.get_skew_angle(img_gray)
+
+        # Fail fast on heavily skewed scans so they are recorded as page errors
+        # for rescanning instead of clipping corners or misaligning table crops.
+        if abs(img_skew_angle) > cfg.max_skew_angle:
+            raise SkewTooLargeError(
+                f"Detected skew angle of {img_skew_angle:.2f} degrees exceeds "
+                f"the maximum allowed threshold of +/-{cfg.max_skew_angle:.1f} "
+                "degrees. Please rescan the page."
+            )
 
         if img_skew_angle != 0.0:
             img_gray = deskew.correct_skew(img_gray, img_skew_angle)

@@ -8,7 +8,7 @@ The application's high-level workflow is shown below. The OCR-specific steps are
 
 ## What the app does
 
-- Streams PDF pages lazily one at a time and isolates per-page / per-PDF failures so one bad page does not abort the run.
+- Streams PDF pages lazily one at a time, deskews scans up to `±10°`, immediately rejects pages skewed beyond `±10°` (`SkewTooLargeError`) for rescanning, and isolates per-page / per-PDF failures so one bad page does not abort the run.
 - Detects and crops the attendance table and sheet date.
 - Uses Tesseract OCR (parallelized per row via `ThreadPoolExecutor`) to read student names.
 - Classifies sign-in cells as `Present`, `Absent`, or `EMPTY CELL`, flagging empty or ambiguous/neutral-ink cells for confirmation.
@@ -189,6 +189,7 @@ Logs and run metrics are written under `logs/`:
 | `ocr_workers`             | `1` (`min(4, cpu_count)` in CLI/desktop) | Row-OCR `ThreadPoolExecutor` worker count             |
 | `fuzzy_match_threshold`   | `80`                            | Scores below this are marked `Low Match - Needs Review`        |
 | `low_match_floor`         | `30`                            | Scores below this are treated as no match                      |
+| `max_skew_angle`          | `10.0`                          | Maximum scan skew (degrees) before a page is immediately rejected |
 
 The matching thresholds are defined on [`PipelineConfig`](src/attendance_ocr_app/ocr_core/config.py).
 

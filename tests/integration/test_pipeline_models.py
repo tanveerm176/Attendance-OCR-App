@@ -244,3 +244,93 @@ def test_pipeline_parallel_row_ocr_preserves_row_order(monkeypatch):
         "Student Three",
     ]
     assert [r.record_index for r in result.records] == [1, 2, 3]
+
+
+def test_pipeline_immediately_rejects_page_exceeding_max_skew(monkeypatch):
+    """Pages skewed past max_skew_angle must fail fast before deskew or table detection."""
+    bad_page = np.full((600, 300, 3), 255, dtype=np.uint8)
+    good_page = np.full((600, 300, 3), 255, dtype=np.uint8)
+
+    monkeypatch.setattr(
+        pipeline_module.render, "pdf_to_image", lambda _path: iter([bad_page, good_page])
+    )
+    skew_angles = iter([-12.5, 0.0])
+    monkeypatch.setattr(
+        pipeline_module.deskew, "get_skew_angle", lambda _image: next(skew_angles)
+    )
+
+    correct_skew_calls = []
+    monkeypatch.setattr(
+        pipeline_module.deskew,
+        "correct_skew",
+        lambda img, angle: correct_skew_calls.append(angle) or img,
+    )
+
+    vertical_calls = []
+
+    def fake_vertical_lines(_image):
+        vertical_calls.append(True)
+        return [60, 90, 140, 170, 200, 250]
+
+    monkeypatch.setattr(
+        pipeline_module.table_detection,
+        "get_vertical_line_positions",
+        fake_vertical_lines,
+    )
+    monkeypatch.setattr(
+        pipeline_module.table_detection,
+        "get_horizontal_line_positions",
+        lambda _image: [410, 460, 500, 540],
+    )
+    monkeypatch.setattr(
+        pipeline_module.date_detection,
+        "detect_sheet_date",
+        lambda _img, _h, _v: datetime(2026, 3, 25),
+    )
+    monkeypatch.setattr(
+        pipeline_module.text_extraction, "tesseract_ocr", lambda _crop: "Jane Doe"
+    )
+    monkeypatch.setattr(
+        pipeline_module.attendance_classification,
+        "classify_attendance_with_review",
+        lambda _crop: ("Present", False),
+    )
+    monkeypatch.setattr(
+        pipeline_module.text_extraction, "detect_handwritten_names", lambda _crop: False
+    )
+
+    pipeline = OCRPipeline(
+        PipelineConfig(roster=["Jane Doe"], ocr_workers=1, max_skew_angle=10.0)
+    )
+    result = pipeline.run(Path("skewed.pdf"))
+
+    # Page 0 is rejected immediately without calling correct_skew or table detection;
+    # Page 1 proceeds normally.
+    assert correct_skew_calls == []
+    assert len(vertical_calls) == 1
+    assert len(result.errors) == 1
+    assert result.errors[0].page_index == 0
+    assert "12.50 degrees" in result.errors[0].error
+    assert len(result.records) == 1
+    assert result.records[0].matched_name == "Jane Doe"
+
+
+def test_get_skew_angle_measures_angles_beyond_10_degrees():
+    """get_skew_angle must measure >10 degree skews so the pipeline can reject them."""
+    import cv2
+    from attendance_ocr_app.ocr_core.pdf_ingestion.deskew import get_skew_angle
+
+    # Draw a bright white canvas with several dark horizontal lines, then rotate by 12 degrees.
+    canvas = np.full((1200, 1200), 255, dtype=np.uint8)
+    for y in range(250, 950, 100):
+        cv2.line(canvas, (150, y), (1050, y), 0, 3)
+
+    matrix = cv2.getRotationMatrix2D((600, 600), 12.0, 1.0)
+    tilted = cv2.warpAffine(
+        canvas, matrix, (1200, 1200), flags=cv2.INTER_LINEAR, borderValue=255
+    )
+
+    measured = get_skew_angle(tilted)
+    assert abs(measured) > 10.0
+    assert abs(abs(measured) - 12.0) < 1.0
+

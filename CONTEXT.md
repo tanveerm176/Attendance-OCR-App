@@ -9,9 +9,9 @@ Attendance-OCR-App digitizes scanned PDF student sign-in sheets into structured 
 - `database.py` — Unified `database_connection()` context manager supporting SQLite (default) and PostgreSQL (`DATABASE_URL` in `.env`).
 - `data_models/attendance_schema.py` — Dataclasses: `AttendanceRecord`, `DailyAttendance`, `AttendanceBatch`, `ProcessingError`.
 - `ocr_core/`:
-  - `config.py` — `PipelineConfig` settings including `ocr_workers` (`1` = sequential, `>1` = `ThreadPoolExecutor` parallelism; `desktop.py`/`batch.py` default to `min(4, os.cpu_count() or 1)`).
-  - `pipeline.py` — `OCRPipeline` with lazy page iteration, per-page error isolation (`_process_page`), and `ThreadPoolExecutor` parallel row OCR preserving exact row order.
-  - `pdf_ingestion/` — `render.py` (lazy `Iterator[np.ndarray]` via PyMuPDF), `deskew.py`, `rotate.py`.
+  - `config.py` — `PipelineConfig` settings including `max_skew_angle` (`10.0` degrees) and `ocr_workers` (`1` = sequential, `>1` = `ThreadPoolExecutor` parallelism; `desktop.py`/`batch.py` default to `min(4, os.cpu_count() or 1)`).
+  - `pipeline.py` — `OCRPipeline` with lazy page iteration, immediate `SkewTooLargeError` rejection for scans exceeding `±max_skew_angle`, per-page error isolation (`_process_page`), and `ThreadPoolExecutor` parallel row OCR preserving exact row order.
+  - `pdf_ingestion/` — `render.py` (lazy `Iterator[np.ndarray]` via PyMuPDF), `deskew.py` (Hough line skew measurement within `±20°` and affine deskewing), `rotate.py`.
   - `segmentation/` — `table_detection.py`, `cropping.py`, `date_detection.py`.
   - `ocr/` — `text_extraction.py` (Tesseract + red strikethrough removal + handwritten detection) and `attendance_classification.py` (`classify_attendance_with_review` flagging empty/neutral-ink cells).
   - `reconciliation/name_matching.py` — `rapidfuzz` token-sort matching and flagging (`Strong Match`, `Low Match - Needs Review`, `NoMatchFoundError`, `OCRExtractionError`, `NEED-MANUAL-ENTRY`, `EMPTY CELL`).
@@ -29,6 +29,7 @@ Attendance-OCR-App digitizes scanned PDF student sign-in sheets into structured 
 - `init_student_db.py` — Initializes `rosters`, `students` (with `is_active`), and `sync_metadata` in SQLite and (when `DATABASE_URL` is set) PostgreSQL.
 - `import_student_crosswalk.py` — Validates Excel crosswalks, preserves canonical `student_uuid`s in SQLite, marks removed students `is_active = 0`, syncs to PostgreSQL, and supports SHA-256 hash skipping via `sync_crosswalk_if_changed()`.
 - `demo_manual_review.py` & `demo_progress_window.py` — Instant UI demo scripts using synthetic crops and mock OCR.
+- `demo_skew_rejection.py` — Self-contained CLI demo showing a `5°` scan deskewed and a `>10°` scan immediately rejected with `SkewTooLargeError`.
 - `demo_pipeline_stages.py` — Interactive **Back / Next** Tkinter stage viewer walking through all 12 stages (PDF RGB, grayscale, skew Hough lines, deskew, vertical/horizontal line detection, table crop, first name crop, OCR/match card, attendance cell crop, classification card, and simulated formatted Excel row; supports `--pdf`, `--page`, `--save-dir`, `--no-show`).
 
 ## Roadmap
