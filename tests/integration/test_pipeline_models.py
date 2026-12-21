@@ -11,7 +11,7 @@ from attendance_ocr_app.core.pipeline import OCRPipeline
 
 def test_pipeline_populates_model_records_and_isolates_dates_and_crops(monkeypatch):
     image = np.full((600, 300, 3), 255, dtype=np.uint8)
-    monkeypatch.setattr(pipeline_module.ingestion, "pdf_to_image", lambda _path: [image])
+    monkeypatch.setattr(pipeline_module.render, "pdf_to_image", lambda _path: [image])
     monkeypatch.setattr(pipeline_module.deskew, "get_skew_angle", lambda _image: 0.0)
     monkeypatch.setattr(
         pipeline_module.table_detection, "get_vertical_line_positions",

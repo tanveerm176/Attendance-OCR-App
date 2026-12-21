@@ -2,10 +2,9 @@ import cv2
 import pandas as pd
 
 from pathlib import Path
-from attendance_ocr_app.core.ingestion import ingestion
+from attendance_ocr_app.core.pdf_ingestion import render, rotate, deskew
 from attendance_ocr_app.core.detection import table_detection
-from attendance_ocr_app.core.processing import img_cropping
-from attendance_ocr_app.core.processing import rotate, deskew, detect_date
+from attendance_ocr_app.core.processing import img_cropping, detect_date
 from attendance_ocr_app.core.ocr import ocr, classification
 from attendance_ocr_app.core.reconciliation import reconciliation
 
@@ -50,7 +49,7 @@ class OCRPipeline:
         daily_attendance = DailyAttendance(source_pdf=pdf_path)
 
         # --- Stage 0: PDF Ingestion -> list[RGB Images] ---
-        image_list = ingestion.pdf_to_image(pdf_path)
+        image_list = render.pdf_to_image(pdf_path)
 
         # ocr_names = []
         # attendance_statuses = []
