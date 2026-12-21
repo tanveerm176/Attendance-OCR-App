@@ -16,6 +16,7 @@ from attendance_ocr_app.data_models.attendance_schema import (
 def test_desktop_main_invokes_wizard_with_no_export_flag(monkeypatch):
     """Verify desktop.main() forwards --no-export and --workers to run_desktop_wizard."""
     calls = []
+    monkeypatch.setattr(desktop, "check_for_update", lambda: False)
     monkeypatch.setattr(
         desktop,
         "run_desktop_wizard",

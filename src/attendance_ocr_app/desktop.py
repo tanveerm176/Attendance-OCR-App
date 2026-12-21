@@ -47,6 +47,7 @@ from attendance_ocr_app.data_models.attendance_schema import (
     ProcessingError,
 )
 from attendance_ocr_app.utilities.logging_config import configure_logging
+from attendance_ocr_app.utilities.updater import check_for_update
 from attendance_ocr_app.utilities.reporting import (
     append_run_history,
     format_run_report,
@@ -347,6 +348,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     configure_logging(level=logging.DEBUG if args.verbose else logging.INFO)
+    check_for_update()
 
     run_desktop_wizard(no_export=args.no_export, ocr_workers=args.workers)
 
