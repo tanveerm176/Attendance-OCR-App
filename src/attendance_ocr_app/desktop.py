@@ -10,7 +10,7 @@ import pandas as pd
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 
 from attendance_ocr_app.ocr_core.config import PipelineConfig
 from attendance_ocr_app.ocr_core.pipeline import OCRPipeline
@@ -20,22 +20,38 @@ from attendance_ocr_app.input_output.exporters.output_paths import build_excel_o
 from attendance_ocr_app.user_interface.gui.manual_review import review_flagged_records
 from attendance_ocr_app.data_models.attendance_schema import AttendanceBatch, DailyAttendance
 
-def prompt_for_pdf_folder() -> Path:
+_package_root = Path(__file__).resolve().parents[1]
+if _package_root.name == "src":
+    _package_root = _package_root.parent
+DEFAULT_INPUT_DIR = _package_root / "data"
+
+
+def prompt_for_pdf_folder() -> Path | None:
     """Ask the user to select one group's folder of scanned sign-in sheets."""
     root = tk.Tk()
     root.withdraw()  # hide the empty root window, only show the dialog
 
     try:
-        selected = filedialog.askdirectory(
-            title="Select a group folder of scanned sign-in sheets"
-        )
+        dialog_kwargs = {
+            "title": "Select a group folder of scanned sign-in sheets",
+        }
+        if DEFAULT_INPUT_DIR.is_dir():
+            dialog_kwargs["initialdir"] = str(DEFAULT_INPUT_DIR)
+
+        while True:
+            selected = filedialog.askdirectory(**dialog_kwargs)
+            if selected:
+                return Path(selected)
+
+            retry = messagebox.askretrycancel(
+                title="No Folder Selected",
+                message="No folder was selected. Would you like to try again, or cancel to exit?",
+                parent=root,
+            )
+            if not retry:
+                return None
     finally:
         root.destroy()
-
-    if not selected:
-        raise ValueError("No folder selected — cannot continue.")
-
-    return Path(selected)
 
 
 def prompt_for_date() -> str:
@@ -90,6 +106,9 @@ def process_pdf_folder(folder_path: Path, pipeline: OCRPipeline,
 def main():
     """Coordinate folder selection, OCR, flagged-name review, and Excel export."""
     folder_path = prompt_for_pdf_folder()
+    if folder_path is None:
+        print("No folder selected — exiting.")
+        return
 
     # Start the timer
     start_time = time.perf_counter()  
