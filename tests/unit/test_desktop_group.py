@@ -87,6 +87,7 @@ def test_prompt_for_pdf_folder_opens_in_repo_data_dir(tmp_path, monkeypatch):
     data_dir.mkdir()
     chosen_dir = data_dir / "SONYC1"
     chosen_dir.mkdir()
+    (chosen_dir / "sheet.pdf").touch()
     dialog_calls = []
 
     class FakeRoot:
@@ -143,6 +144,7 @@ def test_prompt_for_pdf_folder_returns_none_when_cancelled(monkeypatch):
 def test_prompt_for_pdf_folder_retries_when_user_clicks_try_again(tmp_path, monkeypatch):
     chosen_dir = tmp_path / "SONYC1"
     chosen_dir.mkdir()
+    (chosen_dir / "sheet.pdf").touch()
     selections = iter(["", str(chosen_dir)])
     popup_calls = []
 
@@ -263,3 +265,61 @@ def test_desktop_main_shows_warning_when_batch_has_errors(tmp_path, monkeypatch,
     assert len(warning_calls) == 1
     assert warning_calls[0]["title"] == "Completed with Errors"
     assert "bad.pdf (page 1): TableDetectionError" in warning_calls[0]["message"]
+
+
+def test_prompt_for_pdf_folder_retries_when_folder_has_no_pdfs(tmp_path, monkeypatch):
+    """Verify the user is prompted to retry when choosing a folder with no PDFs."""
+    empty_dir = tmp_path / "empty_group"
+    empty_dir.mkdir()
+    valid_dir = tmp_path / "SONYC1"
+    valid_dir.mkdir()
+    (valid_dir / "sheet.pdf").touch()
+
+    selections = iter([str(empty_dir), str(valid_dir)])
+    popup_calls = []
+
+    class FakeRoot:
+        def withdraw(self):
+            pass
+
+        def destroy(self):
+            pass
+
+    monkeypatch.setattr(desktop.tk, "Tk", FakeRoot)
+    monkeypatch.setattr(desktop.filedialog, "askdirectory", lambda **kwargs: next(selections))
+    monkeypatch.setattr(
+        desktop.messagebox,
+        "askretrycancel",
+        lambda **kwargs: popup_calls.append(kwargs) or True,
+    )
+
+    assert desktop.prompt_for_pdf_folder() == valid_dir
+    assert len(popup_calls) == 1
+    assert popup_calls[0]["title"] == "No PDFs Found"
+    assert "empty_group" in popup_calls[0]["message"]
+
+
+def test_prompt_for_pdf_folder_returns_none_when_no_pdfs_and_cancelled(tmp_path, monkeypatch):
+    """Verify cancelling the 'No PDFs Found' popup returns None so main() can exit."""
+    empty_dir = tmp_path / "empty_group"
+    empty_dir.mkdir()
+    popup_calls = []
+
+    class FakeRoot:
+        def withdraw(self):
+            pass
+
+        def destroy(self):
+            pass
+
+    monkeypatch.setattr(desktop.tk, "Tk", FakeRoot)
+    monkeypatch.setattr(desktop.filedialog, "askdirectory", lambda **kwargs: str(empty_dir))
+    monkeypatch.setattr(
+        desktop.messagebox,
+        "askretrycancel",
+        lambda **kwargs: popup_calls.append(kwargs) or False,
+    )
+
+    assert desktop.prompt_for_pdf_folder() is None
+    assert len(popup_calls) == 1
+    assert popup_calls[0]["title"] == "No PDFs Found"

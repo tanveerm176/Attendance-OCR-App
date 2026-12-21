@@ -36,8 +36,32 @@ if _package_root.name == "src":
 DEFAULT_INPUT_DIR = _package_root / "data"
 
 
+def _find_pdf_paths(folder_path: Path) -> list[Path]:
+    """Return all PDF files in ``folder_path`` sorted case-insensitively by name.
+
+    Args:
+        folder_path: Directory to scan for ``.pdf`` files (non-recursive).
+
+    Returns:
+        A sorted list of ``Path`` objects for each PDF file found.
+    """
+    return sorted(
+        (
+            path
+            for path in folder_path.iterdir()
+            # Ignore subdirectories and match both lowercase (.pdf) and uppercase (.PDF).
+            if path.is_file() and path.suffix.casefold() == ".pdf"
+        ),
+        key=lambda path: path.name.casefold(),
+    )
+
+
 def prompt_for_pdf_folder() -> Path | None:
-    """Ask the user to select one group's folder of scanned sign-in sheets."""
+    """Ask the user to select a group folder containing scanned PDF sign-in sheets.
+
+    If the user cancels the dialog or chooses a folder with no PDF files, a
+    Retry/Cancel popup lets them try again or exit cleanly by returning ``None``.
+    """
     root = tk.Tk()
     root.withdraw()  # hide the empty root window, only show the dialog
 
@@ -50,12 +74,29 @@ def prompt_for_pdf_folder() -> Path | None:
 
         while True:
             selected = filedialog.askdirectory(**dialog_kwargs)
-            if selected:
-                return Path(selected)
+            if not selected:
+                # The user closed or cancelled the folder picker without choosing a path.
+                retry = messagebox.askretrycancel(
+                    title="No Folder Selected",
+                    message="No folder was selected. Would you like to try again, or cancel to exit?",
+                    parent=root,
+                )
+                if not retry:
+                    return None
+                continue
+
+            folder_path = Path(selected)
+            # Verify the selected folder actually contains PDFs before starting OCR,
+            # giving the user a chance to pick another folder if it is empty.
+            if _find_pdf_paths(folder_path):
+                return folder_path
 
             retry = messagebox.askretrycancel(
-                title="No Folder Selected",
-                message="No folder was selected. Would you like to try again, or cancel to exit?",
+                title="No PDFs Found",
+                message=(
+                    f"No PDF files were found in '{folder_path.name}'. "
+                    "Would you like to try again, or cancel to exit?"
+                ),
                 parent=root,
             )
             if not retry:
@@ -85,10 +126,7 @@ def process_pdf_folder(folder_path: Path, pipeline: OCRPipeline,
     """
     # Keep only files with a .pdf extension and process them in a stable,
     # case-insensitive filename order.
-    pdf_paths = sorted((path 
-                        for path in folder_path.iterdir() 
-                        if path.is_file() and path.suffix.casefold() == ".pdf"), 
-                        key=lambda path: path.name.casefold())
+    pdf_paths = _find_pdf_paths(folder_path)
 
     if not pdf_paths:
         raise ValueError(f"No PDF files found in selected folder: {folder_path}")
