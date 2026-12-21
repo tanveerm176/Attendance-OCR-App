@@ -13,5 +13,5 @@ attendance-scans
 /excel_output
 data
 tests
-!src/attendance_ocr_app/input_output/output
-!src/attendance_ocr_app/input_output/output/**
+!src/attendance_ocr_app/input_output/exporters
+!src/attendance_ocr_app/input_output/exporters/**

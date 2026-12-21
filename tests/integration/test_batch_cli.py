@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from openpyxl import load_workbook
 
-from attendance_ocr_app.input_output.output.excel import export_attendance
+from attendance_ocr_app.input_output.exporters.excel import export_attendance
 from attendance_ocr_app import batch as batch_cli
 from attendance_ocr_app.batch import process_pdf_folder
 from attendance_ocr_app.data_models.attendance_schema import AttendanceBatch, AttendanceRecord, DailyAttendance
