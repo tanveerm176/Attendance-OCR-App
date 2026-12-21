@@ -155,10 +155,10 @@ Confirmed choices receive the flag `Resolved - Manual Review`.
 
 ## Output
 
-The app creates an `output` directory relative to the current working directory and writes a workbook named after the selected folder and run date, for example:
+The app creates an `excel_output` directory at the repository root and writes a timestamped workbook named after the selected folder and run date/time, for example:
 
 ```text
-output/Attendance Batch_10-20-2026.xlsx
+excel_output/Attendance Batch_10-20-2026_14-30-45-123456.xlsx
 ```
 
 The workbook has one worksheet per detected attendance date, named `MM-DD-YYYY`. The exported columns are:
@@ -200,8 +200,7 @@ python -m pytest
 
 Tests are organized under `tests/unit/` and `tests/integration/`, with shared
 assets in `tests/fixtures/sample_data/`. `tests/e2e/` is reserved for future
-end-to-end tests. Pytest discovers the suite via `pyproject.toml`; the
-alternative configuration can be selected with `python -m pytest -c config/pytest.ini`.
+end-to-end tests. Pytest discovers the suite via `pyproject.toml`.
 
 Some older tests rely on sample image/PDF assets and fixtures; check the test output for environment-specific missing-resource failures.
 
