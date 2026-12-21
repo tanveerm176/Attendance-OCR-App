@@ -85,3 +85,19 @@ def test_tesseract_ocr_removes_artifacts_from_fallback_result(monkeypatch):
     result = text_extraction.tesseract_ocr(np.full((20, 80), 255, dtype=np.uint8))
 
     assert result == "Romero Jason"
+
+
+def test_resolve_tesseract_cmd_supports_directory_and_env(tmp_path, monkeypatch):
+    """Verify TESSERACT_CMD resolves both executable paths and containing directories."""
+    from attendance_ocr_app.ocr_core.ocr import text_extraction
+
+    exe_dir = tmp_path / "Tesseract-OCR"
+    exe_dir.mkdir()
+    exe_path = exe_dir / "tesseract.exe"
+    exe_path.touch()
+
+    monkeypatch.setenv("TESSERACT_CMD", str(exe_dir))
+    assert text_extraction._resolve_tesseract_cmd() == str(exe_path)
+
+    monkeypatch.setenv("TESSERACT_CMD", str(exe_path))
+    assert text_extraction._resolve_tesseract_cmd() == str(exe_path)

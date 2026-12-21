@@ -1,17 +1,52 @@
 import os
+from pathlib import Path
+import shutil
 import cv2
 import numpy as np
 import pytesseract
 from attendance_ocr_app.ocr_core.reconciliation.name_matching import clean_ocr_name
 
-# pytesseract.pytesseract.tesseract_cmd = r'C:\Users\mtanveer\AppData\Local\Programs\Tesseract-OCR\tesseract.exe'
 
-# Only override pytesseract's default PATH-based lookup if TESSERACT_CMD
-# is explicitly set. Local dev machines without Tesseract on PATH should
-# set this in their own environment; CI and properly-configured machines
-# rely on PATH resolution automatically.    
+def _resolve_tesseract_cmd() -> str | None:
+    """Resolve the path to ``tesseract.exe`` for ``pytesseract``.
 
-tesseract_cmd = os.getenv("TESSERACT_CMD")
+    Checks ``TESSERACT_CMD`` first (supporting either an executable path or a
+    containing directory), then ``PATH`` via ``shutil.which``, and finally
+    common Windows installation directories so packaged ``.exe`` builds work
+    even when Tesseract is not on ``PATH``.
+    """
+    env_cmd = os.getenv("TESSERACT_CMD", "").strip()
+    if env_cmd:
+        env_path = Path(env_cmd)
+        if env_path.is_dir():
+            candidate = env_path / "tesseract.exe"
+            if candidate.is_file():
+                return str(candidate)
+        return env_cmd
+
+    on_path = shutil.which("tesseract")
+    if on_path:
+        return on_path
+
+    common_windows_paths = [
+        Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe"),
+        Path(r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"),
+        Path.home() / "AppData" / "Local" / "Programs" / "Tesseract-OCR" / "tesseract.exe",
+    ]
+    local_app_data = os.getenv("LOCALAPPDATA", "").strip()
+    if local_app_data:
+        common_windows_paths.append(
+            Path(local_app_data) / "Programs" / "Tesseract-OCR" / "tesseract.exe"
+        )
+
+    for candidate in common_windows_paths:
+        if candidate.is_file():
+            return str(candidate)
+
+    return None
+
+
+tesseract_cmd = _resolve_tesseract_cmd()
 if tesseract_cmd:
     pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
 
