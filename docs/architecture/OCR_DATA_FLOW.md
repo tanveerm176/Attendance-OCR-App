@@ -6,42 +6,68 @@ review stages.
 
 ## Processing
 
-1. The desktop entry point selects a group folder, derives its roster group
-   from the folder name, loads that group's internal names from SQLite, and
-   creates an `OCRPipeline`. The headless CLI follows the same group-folder
-   convention and accepts an optional text-roster override and host-visible
-   source path prefix.
-2. Each workflow discovers PDFs in case-insensitive filename order and calls
-   `OCRPipeline.run` for each one. The result is a `DailyAttendance` holding
-   its source path, optional detected date, and ordered `AttendanceRecord`s.
-3. `pdf_to_image` renders all pages into RGB arrays. Each page is deskewed,
-   table boundaries are detected, and student rows and the handwritten
-   region are located.
-4. For each normal row, the name is OCR'd, attendance is classified, and
-   `match_name` cleans and reconciles the name against the roster. A grayscale
-   crop is copied only if the resulting flag needs review.
-5. A detected handwritten region produces a separate `NEED-MANUAL-ENTRY`
-   record with a copied RGB crop. Detection indicates text, not the student's
-   identity.
-6. In the desktop workflow, manual review runs before the next PDF. Confirmed
-   records receive the selected name and `Resolved - Manual Review` flag,
-   become reviewed, and lose their crop. Skipped records remain unresolved
-   with their crop. The headless workflow discards review crops and retains
-   the flags for the exported workbook.
-7. The sheets are collected in an `AttendanceBatch`. `export_attendance`
-   flattens records into DataFrame columns, groups them by sheet date, and
-   writes formatted Excel worksheets to the shared repository-root
-   `excel_output/` directory using a group/date/time filename.
-   It includes source PDF hyperlinks when display paths are provided. It
-   rejects empty batches and missing dates; review crops are never written to
-   Excel.
+1. **Setup & Roster Loading:** The desktop wizard (or headless batch CLI)
+   selects a group folder, derives its roster group from the folder name, and
+   loads active (`is_active`) internal student names from PostgreSQL
+   (`DATABASE_URL`) or SQLite (`ROSTER_DB_PATH` override or
+   `data/student_roster.sqlite`). The headless CLI also accepts `--roster`
+   (text file override) and `--source-path-root` (host-visible hyperlink
+   prefix), and both runners accept `--workers` and `--no-export`.
+2. **Per-PDF & Per-Page Error Isolation:** Each workflow discovers PDFs in
+   case-insensitive filename order and calls `OCRPipeline.run` for each one.
+   Per-page exceptions are caught in `OCRPipeline.run` (recording a
+   `ProcessingError` in `DailyAttendance.errors` without committing partial
+   rows from the failed page), and PDF-level failures are caught in
+   `process_pdf_folder` (recorded in `AttendanceBatch.errors`).
+3. **Lazy PDF Rendering & Segmentation:** `pdf_to_image` yields one rendered
+   page at a time as an RGB `Iterator[np.ndarray]`. Each page is deskewed,
+   vertical/horizontal table boundaries are detected, the sheet date is parsed
+   on main pages, and student rows plus the handwritten region are located.
+4. **Parallel Row OCR, Attendance Classification & Reconciliation:** All student
+   row crops on the page are extracted first, then `tesseract_ocr` runs across
+   them in parallel via `ThreadPoolExecutor` (`ocr_workers`, preserving exact
+   row order). `classify_attendance_with_review` classifies each attendance cell
+   (`Present`, `Absent`, or `EMPTY CELL`) and flags empty or
+   low-saturation/neutral-ink fallback cells. `match_name` cleans and
+   fuzzy-matches each name against the roster. A grayscale `review_crop` is
+   copied when `match_flag` needs review, and an RGB `attendance_review_crop`
+   is copied for populated rows (`match_flag != "EMPTY CELL"`) where
+   attendance status needs confirmation.
+5. **Handwritten Region Detection:** A detected handwritten region produces a
+   separate `NEED-MANUAL-ENTRY` record (`is_handwritten=True`) with a copied
+   RGB `review_crop`. Detection indicates handwriting is present, not the
+   student's identity or count.
+6. **Manual Review:**
+   - **Desktop (`ProgressWindow`):** OCR runs across all PDFs in Stage 2 on a
+     background thread, then Stage 3 opens modal `Toplevel` review windows
+     (`review_flagged_records`) for each sheet with `needs_review` records.
+     Operators can pick from the roster dropdown, enter an off-roster name
+     manually (`"ENTER THE NAME EXACTLY AS SEEN"`), step through `0`–`20` names
+     for handwritten sections (inserting extra `AttendanceRecord`s or dismissing
+     false positives), and confirm `Present` / `Absent` for flagged attendance
+     cells. Confirmed items clear their crops; skipped items remain unresolved.
+   - **Headless CLI (`batch.py`):** Discards `review_crop` and
+     `attendance_review_crop` and retains unresolved flags for Excel.
+7. **Dual Excel Export & Run Reporting:** Sheets and errors are collected in an
+   `AttendanceBatch`. When records exist (and `--no-export` is not set),
+   `export_attendance` writes the date-grouped workbook to
+   `excel_output/data_entry/<folder>_YYYY-MM-DD_HH-MMAM/PM.xlsx` (using an
+   `"Unknown Date"` tab when `sheet_date is None`) and
+   `export_audit_attendance` writes all records sorted by date into an
+   `"All Dates"` tab at
+   `excel_output/data_auditing/<folder>_YYYY-MM-DD_HH-MMAM/PM_audit.xlsx`. Both
+   workbooks include an `"Errors"` tab whenever `AttendanceBatch.errors` is
+   non-empty, and `RunReport` metrics are logged and appended to
+   `logs/run_history.jsonl`.
 
 ## Memory and date notes
 
-- Flagged normal-row crops and handwritten crops are copied so they do not
-  retain their larger source image. Skipped desktop-review crops remain in
-  memory with their records.
-- `pdf_to_image` currently retains all rendered pages for a PDF until
-  `OCRPipeline.run` finishes; page rendering is not yet lazy.
-- A sheet date belongs to each `DailyAttendance`. An undetected date is `None`
-  and fails export; there is no fallback prompt in the current pipeline.
+- `pdf_to_image` streams pages lazily one at a time via a generator so peak
+  rasterization memory stays bounded to a single page.
+- Flagged name crops (`review_crop`), handwritten crops, and flagged
+  attendance crops (`attendance_review_crop`) are `.copy()`-ed so they do not
+  retain their larger source page image.
+- A sheet date belongs to each `DailyAttendance`. An undetected date
+  (`sheet_date=None`, e.g. if page 1 failed) is exported cleanly under
+  `"Unknown Date"` (and sorted last in `"All Dates"`) rather than failing
+  export for valid pages or PDFs.

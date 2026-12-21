@@ -8,13 +8,13 @@ The application's high-level workflow is shown below. The OCR-specific steps are
 
 ## What the app does
 
-- Renders every page in each selected PDF to an image.
-- Detects and crops the attendance table.
-- Uses Tesseract OCR to read names.
-- Classifies sign-in cells as `Present`, `Absent`, or `EMPTY CELL`.
-- Fuzzy-matches OCR names to the configured roster and flags uncertain results.
-- Opens a manual review window for flagged names. The operator can select a roster name or skip a row.
-- Exports the resulting records to a date-grouped Excel workbook.
+- Streams PDF pages lazily one at a time and isolates per-page / per-PDF failures so one bad page does not abort the run.
+- Detects and crops the attendance table and sheet date.
+- Uses Tesseract OCR (parallelized per row via `ThreadPoolExecutor`) to read student names.
+- Classifies sign-in cells as `Present`, `Absent`, or `EMPTY CELL`, flagging empty or ambiguous/neutral-ink cells for confirmation.
+- Fuzzy-matches OCR names to active students (`is_active`) in the configured roster and flags uncertain results.
+- Guides desktop operators through a 4-stage progress wizard (`Setup` → `OCR` → `Manual Review` → `Export & Summary`), supporting roster selection, free-text off-roster entry, multi-name handwritten entry, and attendance status confirmation.
+- Exports dual Excel workbooks (a date-grouped data-entry workbook and a single-sheet auditing workbook, plus an `Errors` tab when any items were skipped).
 
 The app assists with transcription; review the output before using it as an authoritative attendance record.
 
@@ -70,13 +70,7 @@ DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/attendance_roste
 Replace `YOUR_PASSWORD` with the password you set during PostgreSQL
 installation. URL-encode special characters in the password. Keep `.env`
 private; it is ignored by Git. With the URL configured, run the same
-initialization and crosswalk import commands above. Initialization prepares
-both SQLite and PostgreSQL. The crosswalk is imported into SQLite first, which
-remains the source of student UUIDs, and then those rows are synchronized to
-PostgreSQL. If PostgreSQL is unavailable during synchronization, fix the
-connection and rerun the import; it safely retries without changing UUIDs.
-Roster reads use PostgreSQL while `DATABASE_URL` is configured. Connection
-errors are reported rather than silently switching backends.
+initialization and crosswalk import commands above. The crosswalk is imported into SQLite first, which remains the source of student UUIDs, and then those rows are synchronized to PostgreSQL. Students removed from subsequent crosswalk imports are marked inactive (`is_active = 0` / `FALSE`) without deleting their UUIDs, and `build_roster()` queries only active students. If PostgreSQL is unavailable during synchronization, fix the connection and rerun the import; it safely retries without changing UUIDs. Roster reads use PostgreSQL while `DATABASE_URL` is configured, or SQLite (`ROSTER_DB_PATH` if set in `.env`, otherwise `data/student_roster.sqlite`) when `DATABASE_URL` is unset. Connection errors are reported rather than silently switching backends.
 
 The database, crosswalk workbook, and attendance scans are local data and are
 excluded from Git.
@@ -89,15 +83,17 @@ From the repository root:
 python main.py
 ```
 
-When prompted, choose one group's folder containing PDFs, such as
-`data/attendance_scans/SONYC1`. The folder name selects the matching database
-roster, so choose the `SONYC1` or `SONYC2` folder rather than their parent.
-The app processes PDF files in case-insensitive filename order. For each PDF,
-it runs OCR and reconciliation, then opens the visual review window if records
-need review. Review is per PDF, before the app moves on to the next PDF.
-Generated workbooks from both desktop and batch runs are placed in the
-repository-root `excel_output/` folder. Filenames include the group, date, and
-time so repeated runs do not overwrite earlier workbooks.
+Optional desktop flags:
+- `--no-export` — Run the full desktop wizard (folder selection, OCR, and manual review) without writing Excel workbooks.
+- `--workers N` — Set the number of `ThreadPoolExecutor` worker threads for row OCR (`1` = sequential; defaults to `min(4, cpu_count)`).
+- `-v` / `--verbose` — Enable `DEBUG`-level console logging.
+
+`main.py` opens the **4-stage Desktop Progress Wizard** (`1. Setup` → `2. OCR Processing` → `3. Manual Review` → `4. Export & Summary`), waiting for you to click **Next  ▶** between stages:
+
+1. **Setup:** Click **Select Folder...** to choose one group's folder containing PDFs (such as `data/attendance_scans/SONYC1`). The folder name selects the matching database roster, and empty/PDF-less folders prompt you to retry or cancel.
+2. **OCR Processing:** Processes PDFs in case-insensitive filename order on a background thread with an animated spinner, progress bar, and live pipeline-stage Activity Log.
+3. **Manual Review:** Opens modal review windows for any sheets with flagged names, handwritten sections, or unclear attendance cells.
+4. **Export & Summary:** Writes both Excel workbooks (unless `--no-export` is set), logs the run summary, appends metrics to `logs/run_history.jsonl`, and displays any skipped-page warnings.
 
 ### Headless batch processing
 
@@ -108,14 +104,14 @@ attendance-ocr-batch `
   --input-dir .\data\attendance_scans\SONYC1
 ```
 
-The folder name selects the roster group. Pass `--roster` to use a text roster
-file instead of the database. The generated workbook is saved to
-`excel_output/` with a group, date, and time in its filename.
-Each date worksheet ends with a `Source PDF Path` column containing a clickable
-PDF filename; the hyperlink cell is merged across rows from the same source
-PDF. When running in Docker, `--source-path-root` can point the hyperlink at the
-corresponding host-side input directory, for example
-`--source-path-root "C:\Attendance\Input"`.
+Optional flags:
+- `--roster <path>` — Use a plain text roster file instead of the database.
+- `--source-path-root <prefix>` — Rewrite `Source PDF Path` hyperlinks to a host-side path (useful in Docker).
+- `--no-export` — Run OCR and log the run summary without writing Excel workbooks.
+- `--workers N` — Set the number of row-OCR worker threads (`1` = sequential).
+- `-v` / `--verbose` — Enable `DEBUG`-level console logging.
+
+Each date worksheet ends with a `Source PDF Path` column containing a clickable PDF filename; the hyperlink cell is merged across rows from the same source PDF.
 
 **Note: The headless CLI is temporary and to be replaced by a local web application in a future planned update**
 
@@ -147,21 +143,23 @@ docker run --rm \
 In the review window:
 
 - Inspect the displayed name crop, OCR text, current flag, and match score.
-- Choose a name from the roster and select **Use selected name** to resolve the record.
-- Select **Skip** to leave the record's existing name and unresolved flag unchanged.
-- Closing the window leaves any not-yet-reviewed records unresolved.
+- Choose a name from the roster dropdown, or check **Name not in list — enter manually (LastName FirstName)** to type an off-roster name (placeholder `"ENTER THE NAME EXACTLY AS SEEN"` is rejected on submit).
+- For handwritten-name sections, first select how many names appear (`0`–`20`, where `0` dismisses stray-mark false positives) and click **Next**, then enter each name while keeping the crop visible.
+- For empty or ambiguous/non-red-or-blue ink attendance cells, inspect the RGB attendance crop and select **Present** or **Absent**.
+- Select **Skip** to leave the record's existing values and unresolved flag unchanged, or close the window to leave remaining records unresolved.
 
 Confirmed choices receive the flag `Resolved - Manual Review`.
 
-## Output
+## Output, Logging & Reporting
 
-The app creates an `excel_output` directory at the repository root and writes a timestamped workbook named after the selected folder and run date/time, for example:
+The app creates an `excel_output` directory at the repository root and writes two timestamped workbooks per run:
 
-```text
-excel_output/Attendance Batch_10-20-2026_14-30-45-123456.xlsx
-```
+- **Data Entry workbook** (`excel_output/data_entry/<folder>_YYYY-MM-DD_HH-MMAM/PM.xlsx`): One worksheet per detected attendance date (`MM-DD-YYYY`, or `Unknown Date` if date detection failed on a sheet).
+- **Data Auditing workbook** (`excel_output/data_auditing/<folder>_YYYY-MM-DD_HH-MMAM/PM_audit.xlsx`): All dates concatenated and sorted into a single `All Dates` worksheet.
 
-The workbook has one worksheet per detected attendance date, named `MM-DD-YYYY`. The exported columns are:
+If any pages or PDFs were skipped due to errors, both workbooks also include an `Errors` worksheet listing the source PDF, page number (or `Entire PDF`), and error message.
+
+The exported attendance columns are:
 
 | Column            | Meaning                                                 |
 | ----------------- | ------------------------------------------------------- |
@@ -175,14 +173,22 @@ The workbook has one worksheet per detected attendance date, named `MM-DD-YYYY`.
 
 Image crops are temporary in-memory data used by the review interface. They are removed before results are combined and exported.
 
+Logs and run metrics are written under `logs/`:
+- `logs/attendance_ocr.log` — Rotating log file capturing `DEBUG`+ diagnostics and full exception tracebacks.
+- `logs/debug/` — Failed-page RGB crops saved when `-v` / `--verbose` (`DEBUG`) logging is active.
+- `logs/run_history.jsonl` — Append-only JSONL history of `RunReport` metrics (row counts, auto-match rate, timing, errors, and `completed`/`cancelled` status).
+
 ## Configuration
 
-| Setting                   | Default | Description                                               |
-| ------------------------- | ------- | --------------------------------------------------------- |
-| `DPI`                   | `300` | PDF render resolution, read from the environment          |
-| `TESSERACT_CMD`         | unset   | Optional full path to the Tesseract executable            |
-| `fuzzy_match_threshold` | `80`  | Scores below this are marked `Low Match - Needs Review` |
-| `low_match_floor`       | `30`  | Scores below this are treated as no match                 |
+| Setting                   | Default                         | Description                                                    |
+| ------------------------- | ------------------------------- | -------------------------------------------------------------- |
+| `DPI`                     | `300`                           | PDF render resolution, read from the environment               |
+| `TESSERACT_CMD`           | unset                           | Optional full path to the Tesseract executable                 |
+| `DATABASE_URL`            | unset                           | PostgreSQL connection URL (selects PostgreSQL over SQLite)     |
+| `ROSTER_DB_PATH`          | `data/student_roster.sqlite`    | Optional SQLite roster DB path override (`.env` / env var)     |
+| `ocr_workers`             | `1` (`min(4, cpu_count)` in CLI/desktop) | Row-OCR `ThreadPoolExecutor` worker count             |
+| `fuzzy_match_threshold`   | `80`                            | Scores below this are marked `Low Match - Needs Review`        |
+| `low_match_floor`         | `30`                            | Scores below this are treated as no match                      |
 
 The matching thresholds are defined on [`PipelineConfig`](src/attendance_ocr_app/ocr_core/config.py).
 
@@ -209,10 +215,14 @@ Some older tests rely on sample image/PDF assets and fixtures; check the test ou
 | Path                        | Purpose                                                                                       |
 | --------------------------- | --------------------------------------------------------------------------------------------- |
 | `main.py`                 | Compatibility launcher for the desktop application                                            |
-| `src/attendance_ocr_app/` | Desktop and batch entry points, OCR pipeline, data models, I/O, and review UI                 |
-| `data/`                   | Local SQLite roster database, crosswalk workbook, and attendance scans                        |
-| `docs/`                   | [Documentation index](docs/INDEX.md), workflows, architecture, and planning notes (Historical) |
-| `tests/`                  | Automated tests                                                                               |
+| `src/attendance_ocr_app/` | Desktop and batch entry points, OCR pipeline, data models, I/O, logging/reporting, and UI     |
+| `scripts/`                | Database init/crosswalk import scripts and UI demo scripts (`demo_manual_review.py`, `demo_progress_window.py`) |
+| `data/`                   | Local SQLite roster database(s), crosswalk workbook, and attendance scans                     |
+| `excel_output/`           | Generated `data_entry/` and `data_auditing/` Excel workbooks                                  |
+| `logs/`                   | Rotating application logs (`attendance_ocr.log`), debug crops, and `run_history.jsonl`        |
+| `docs/`                   | [Documentation index](docs/INDEX.md), workflows, architecture, and `UPDATES.md`               |
+| `tests/`                  | Automated unit and integration tests                                                          |
+| `AGENTS.md` / `CONTEXT.md`| Repository conventions, commands, and architecture context                                    |
 
 The former `ocr_pipeline` and `io_utils` import paths and
 `python -m ocr_pipeline.batch_cli` are no longer supported. Use `attendance_ocr_app` imports and the
