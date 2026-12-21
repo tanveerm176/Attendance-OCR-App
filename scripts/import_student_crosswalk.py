@@ -10,6 +10,7 @@ stable if a DYCD ID or DYCD name changes. Student details are never printed;
 validation errors identify only the worksheet row and field that need attention.
 """
 
+import hashlib
 from pathlib import Path
 import uuid
 
@@ -25,7 +26,8 @@ from attendance_ocr_app.database import (
 # Resolve paths from this script so it works regardless of the terminal's
 # current directory, as long as it is run from the project environment.
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DB_PATH = PROJECT_ROOT / "data" / "student_roster.sqlite"
+# DB_PATH = PROJECT_ROOT / "data" / "student_roster.sqlite"
+DB_PATH = PROJECT_ROOT / "data" / "synthetic_student_roster.sqlite"
 WORKBOOK_PATH = PROJECT_ROOT / "data" / "DYCD_OCR_Crosswalk.xlsx"
 SHEET_NAME = "Student DB"
 # Keep the expected workbook fields centralized for both header checks and row
@@ -89,12 +91,14 @@ def _import_records_to_sqlite(
                 dycd_id,
                 dycd_name,
                 internal_roster_name,
-                roster_id
+                roster_id,
+                is_active
             )
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, 1)
             ON CONFLICT (roster_id, internal_roster_name) DO UPDATE SET
                 dycd_id = excluded.dycd_id,
-                dycd_name = excluded.dycd_name
+                dycd_name = excluded.dycd_name,
+                is_active = 1
             """,
             [
                 (
@@ -108,6 +112,26 @@ def _import_records_to_sqlite(
             ],
         )
 
+        # Mark students who are no longer present in the crosswalk workbook as
+        # inactive instead of deleting them, preserving their canonical UUIDs.
+        active_keys = {
+            (roster_ids[group_name], internal_name)
+            for _, _, _, internal_name, group_name in records
+        }
+        existing_active = connection.execute(
+            "SELECT student_uuid, roster_id, internal_roster_name FROM students WHERE is_active = 1"
+        ).fetchall()
+        inactive_uuids = [
+            (student_uuid,)
+            for student_uuid, roster_id, internal_name in existing_active
+            if (roster_id, internal_name) not in active_keys
+        ]
+        if inactive_uuids:
+            connection.cursor().executemany(
+                "UPDATE students SET is_active = 0 WHERE student_uuid = ?",
+                inactive_uuids,
+            )
+
 
 def _sync_sqlite_to_postgresql() -> int:
     """Upsert all SQLite students into PostgreSQL with their canonical UUIDs."""
@@ -119,7 +143,8 @@ def _sync_sqlite_to_postgresql() -> int:
                 students.dycd_id,
                 students.dycd_name,
                 students.internal_roster_name,
-                rosters.roster_name
+                rosters.roster_name,
+                students.is_active
             FROM students
             JOIN rosters USING (roster_id)
             """
@@ -156,13 +181,15 @@ def _sync_sqlite_to_postgresql() -> int:
                 dycd_id,
                 dycd_name,
                 internal_roster_name,
-                roster_id
+                roster_id,
+                is_active
             )
-            VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder})
+            VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder})
             ON CONFLICT (roster_id, internal_roster_name) DO UPDATE SET
                 student_uuid = excluded.student_uuid,
                 dycd_id = excluded.dycd_id,
-                dycd_name = excluded.dycd_name
+                dycd_name = excluded.dycd_name,
+                is_active = excluded.is_active
             """,
             [
                 (
@@ -171,6 +198,7 @@ def _sync_sqlite_to_postgresql() -> int:
                     dycd_name,
                     internal_name,
                     roster_ids[group_name],
+                    bool(is_active),
                 )
                 for (
                     student_uuid,
@@ -178,11 +206,91 @@ def _sync_sqlite_to_postgresql() -> int:
                     dycd_name,
                     internal_name,
                     group_name,
+                    is_active,
                 ) in students
             ],
         )
 
     return len(students)
+
+
+def compute_file_hash(file_path: Path) -> str:
+    """Return the hexadecimal SHA-256 digest of a file."""
+    digest = hashlib.sha256()
+    with open(file_path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def sync_crosswalk_if_changed(
+    workbook_path: Path | None = None,
+    *,
+    sheet_name: str | None = None,
+    db_path: Path | None = None,
+) -> bool:
+    """Import the crosswalk workbook only when its SHA-256 hash has changed.
+
+    This allows startup or scheduled syncs to skip redundant Excel parsing and
+    database writes when the workbook has not been modified since the last run.
+
+    Args:
+        workbook_path: Optional override for ``WORKBOOK_PATH``.
+        sheet_name: Optional override for ``SHEET_NAME``.
+        db_path: Optional override for ``DB_PATH``.
+
+    Returns:
+        ``True`` if an import ran because the workbook was new or modified, or
+        ``False`` if the stored hash already matched.
+    """
+    global DB_PATH, WORKBOOK_PATH, SHEET_NAME
+
+    target_db = db_path or DB_PATH
+    target_workbook = workbook_path or WORKBOOK_PATH
+    target_sheet = sheet_name or SHEET_NAME
+
+    if not target_db.is_file():
+        raise FileNotFoundError(
+            "Initialize the SQLite database before importing the workbook."
+        )
+    if not target_workbook.is_file():
+        raise FileNotFoundError(f"Workbook not found: {target_workbook}")
+
+    current_hash = compute_file_hash(target_workbook)
+
+    with database_connection(backend="sqlite", sqlite_path=target_db) as connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS sync_metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+        """)
+        row = connection.execute(
+            "SELECT value FROM sync_metadata WHERE key = 'crosswalk_sha256'"
+        ).fetchone()
+        if row is not None and row[0] == current_hash:
+            return False
+
+    previous_db, previous_workbook, previous_sheet = DB_PATH, WORKBOOK_PATH, SHEET_NAME
+    try:
+        DB_PATH = target_db
+        WORKBOOK_PATH = target_workbook
+        SHEET_NAME = target_sheet
+        import_crosswalk()
+    finally:
+        DB_PATH, WORKBOOK_PATH, SHEET_NAME = previous_db, previous_workbook, previous_sheet
+
+    with database_connection(backend="sqlite", sqlite_path=target_db) as connection:
+        connection.execute(
+            """
+            INSERT INTO sync_metadata (key, value)
+            VALUES ('crosswalk_sha256', ?)
+            ON CONFLICT (key) DO UPDATE SET value = excluded.value
+            """,
+            (current_hash,),
+        )
+
+    return True
 
 
 def import_crosswalk() -> None:

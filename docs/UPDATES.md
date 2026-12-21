@@ -2,9 +2,6 @@
 
 ## OCR Pipeline Performance Optimization
 
-1. ADD ENROLLMENT STATUS TO DB
-
-
 ### Current Baseline & Bottleneck
 Processing a single 2-page PDF currently takes ~14 seconds. Most of that time is spent in per-row subprocess overhead rather than PDF rasterization or fuzzy matching:
 
@@ -144,6 +141,18 @@ None of these options require an external or network API call; all OCR processin
 - **Implementation notes & reasoning**:
   - **Metrics**: Total PDFs/pages processed, total runtime and average seconds per PDF, `Present` / `Absent` / `EMPTY CELL` counts, `match_flag` breakdown (`Strong Match`, `Low Match - Needs Review`, `NoMatchFoundError`, `OCRExtractionError`, `NEED-MANUAL-ENTRY`, `RESOLVED-MANUALLY`), average `match_score`, and skipped page/PDF count from `attendance_batch.errors`.
   - **Surfaces**: Print the summary at the end of [`desktop.py`](../src/attendance_ocr_app/desktop.py) and [`batch.py`](../src/attendance_ocr_app/batch.py), optionally write a `"Summary"` sheet in the auditing workbook ([`excel_exporter.py`](../src/attendance_ocr_app/input_output/exporters/excel_exporter.py)), and optionally append to `logs/run_history.jsonl` to track OCR accuracy over time.
+
+---
+
+## Database Sync & Enrollment Status
+
+### 1. Enrollment Status (`is_active`) & Hash-Based Crosswalk Sync
+- **Proposed change**: Track active vs. inactive enrollment on `students` (`is_active`) and store a SHA-256 hash of the last imported crosswalk workbook in `sync_metadata` so startup/scheduled syncs only re-import when the Excel file actually changes.
+- **Current limitation**: [`import_student_crosswalk.py`](../scripts/import_student_crosswalk.py) only inserts/updates rows present in Excel—students removed from the crosswalk remain active in [`build_roster`](../src/attendance_ocr_app/input_output/loaders/roster_loader.py) indefinitely, and there is no way to detect whether the crosswalk workbook has changed since the last import.
+- **Implementation notes & reasoning**:
+  - **Preserve historical UUIDs**: Add `is_active` (`INTEGER` in SQLite, `BOOLEAN` in PostgreSQL, defaulting to active) instead of `DELETE`-ing removed students, so historical `student_uuid` references stay intact.
+  - **Filter in `build_roster`**: Query only `is_active` students in [`roster_loader.py`](../src/attendance_ocr_app/input_output/loaders/roster_loader.py) so dropped students no longer appear in OCR matching or manual review dropdowns.
+  - **Hash-based sync (`sync_metadata`)**: Compute the SHA-256 hash of the crosswalk `.xlsx` and skip importing when it matches `sync_metadata['crosswalk_sha256']`. Best run on startup for single-user SQLite setups, or by an admin/scheduled task/folder watcher for shared multi-user PostgreSQL deployments.
 
 
 

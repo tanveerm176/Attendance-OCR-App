@@ -16,6 +16,7 @@ from pathlib import Path
 
 from attendance_ocr_app.database import (
     database_connection,
+    is_postgresql_connection,
     is_postgresql_configured,
     sql_placeholder,
 )
@@ -179,18 +180,19 @@ def _build_database_roster(group_name: str) -> list[str]:
         if roster_row is None:
             raise ValueError(f"No roster group named {group_name!r} in the database.")
 
-        # Return only internal names and define deterministic order for the
-        # roster presented to fuzzy matching and the manual-review GUI.
+        # Return only active internal names and define deterministic order for
+        # the roster presented to fuzzy matching and the manual-review GUI.
         order_expression = (
             "internal_roster_name COLLATE NOCASE"
             if placeholder == "?"
             else "LOWER(internal_roster_name)"
         )
+        active_literal = "TRUE" if is_postgresql_connection(connection) else "1"
         students = connection.execute(
             f"""
             SELECT internal_roster_name
             FROM students
-            WHERE roster_id = {placeholder}
+            WHERE roster_id = {placeholder} AND is_active = {active_literal}
             ORDER BY {order_expression}
             """,
             (roster_row[0],),

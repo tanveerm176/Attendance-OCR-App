@@ -32,7 +32,18 @@ def _initialize_connection(
                 dycd_name TEXT NOT NULL,
                 internal_roster_name TEXT NOT NULL,
                 roster_id INTEGER NOT NULL REFERENCES rosters(roster_id),
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
                 UNIQUE (roster_id, internal_roster_name)
+            )
+        """)
+        # Safely migrate existing PostgreSQL databases created before is_active existed.
+        connection.execute(
+            "ALTER TABLE students ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE"
+        )
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS sync_metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
             )
         """)
     else:
@@ -49,7 +60,23 @@ def _initialize_connection(
                 dycd_name TEXT NOT NULL,
                 internal_roster_name TEXT NOT NULL,
                 roster_id INTEGER NOT NULL REFERENCES rosters(roster_id),
+                is_active INTEGER NOT NULL DEFAULT 1,
                 UNIQUE (roster_id, internal_roster_name)
+            )
+        """)
+        # Safely migrate existing SQLite databases created before is_active existed.
+        existing_columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(students)").fetchall()
+        }
+        if "is_active" not in existing_columns:
+            connection.execute(
+                "ALTER TABLE students ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1"
+            )
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS sync_metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
             )
         """)
 

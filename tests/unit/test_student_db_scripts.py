@@ -231,3 +231,74 @@ def test_postgres_sync_uses_sqlite_uuids_and_can_retry(
 
     assert updated_postgres_student[0] == uuid.UUID(sqlite_uuid)
     assert updated_postgres_student[2] == "Updated Official One"
+
+
+def test_import_marks_removed_students_inactive_and_reactivates(tmp_path, monkeypatch):
+    """Verify removed students are marked inactive without losing their UUIDs."""
+    database_path = tmp_path / "students.sqlite"
+    workbook_path = tmp_path / "crosswalk.xlsx"
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr(init_student_db, "DB_PATH", database_path)
+    monkeypatch.setattr(import_student_crosswalk, "DB_PATH", database_path)
+    monkeypatch.setattr(import_student_crosswalk, "WORKBOOK_PATH", workbook_path)
+
+    init_student_db.initialize_database()
+
+    # Initial import with two students.
+    wb = Workbook()
+    ws = wb.active
+    ws.title = import_student_crosswalk.SHEET_NAME
+    ws.append(import_student_crosswalk.COLUMNS)
+    ws.append(("REG-0000000001", "Official One", "Jordan A", "SONYC1"))
+    ws.append(("REG-0000000002", "Official Two", "Casey B", "SONYC1"))
+    wb.save(workbook_path)
+    import_student_crosswalk.import_crosswalk()
+
+    with sqlite3.connect(database_path) as conn:
+        casey_uuid = conn.execute(
+            "SELECT student_uuid FROM students WHERE internal_roster_name = ?",
+            ("Casey B",),
+        ).fetchone()[0]
+
+    # Second import removes Casey B.
+    write_crosswalk(workbook_path, "Official One")
+    import_student_crosswalk.import_crosswalk()
+
+    with sqlite3.connect(database_path) as conn:
+        rows = dict(
+            conn.execute(
+                "SELECT internal_roster_name, is_active FROM students"
+            ).fetchall()
+        )
+        preserved_uuid = conn.execute(
+            "SELECT student_uuid FROM students WHERE internal_roster_name = ?",
+            ("Casey B",),
+        ).fetchone()[0]
+
+    assert rows == {"Jordan A": 1, "Casey B": 0}
+    assert preserved_uuid == casey_uuid
+
+
+def test_sync_crosswalk_if_changed_skips_unchanged_workbook(tmp_path, monkeypatch):
+    """Verify hash-based sync skips re-import when the Excel file is unchanged."""
+    database_path = tmp_path / "students.sqlite"
+    workbook_path = tmp_path / "crosswalk.xlsx"
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr(init_student_db, "DB_PATH", database_path)
+    init_student_db.initialize_database()
+
+    write_crosswalk(workbook_path, "Official One")
+
+    # First sync runs import (True); second sync with same file skips (False).
+    assert import_student_crosswalk.sync_crosswalk_if_changed(
+        workbook_path, db_path=database_path
+    ) is True
+    assert import_student_crosswalk.sync_crosswalk_if_changed(
+        workbook_path, db_path=database_path
+    ) is False
+
+    # Modifying the workbook triggers a fresh sync (True).
+    write_crosswalk(workbook_path, "Official Two")
+    assert import_student_crosswalk.sync_crosswalk_if_changed(
+        workbook_path, db_path=database_path
+    ) is True

@@ -47,6 +47,7 @@ def create_database(path: Path) -> None:
                 dycd_name TEXT NOT NULL,
                 internal_roster_name TEXT NOT NULL,
                 roster_id INTEGER NOT NULL REFERENCES rosters(roster_id),
+                is_active INTEGER NOT NULL DEFAULT 1,
                 UNIQUE (roster_id, internal_roster_name)
             );
         """)
@@ -61,14 +62,16 @@ def create_database(path: Path) -> None:
                 dycd_id,
                 dycd_name,
                 internal_roster_name,
-                roster_id
+                roster_id,
+                is_active
             )
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             [
-                ("uuid-1", "REG-0000000001", "Official One", "Jordan A", 1),
-                ("uuid-2", "REG-0000000002", "Official Two", "Casey B", 1),
-                ("uuid-3", "REG-0000000003", "Official Three", "Morgan C", 2),
+                ("uuid-1", "REG-0000000001", "Official One", "Jordan A", 1, 1),
+                ("uuid-2", "REG-0000000002", "Official Two", "Casey B", 1, 1),
+                ("uuid-3", "REG-0000000003", "Official Three", "Morgan C", 2, 1),
+                ("uuid-4", "REG-0000000004", "Dropped Student", "Inactive D", 1, 0),
             ],
         )
 
