@@ -6,7 +6,7 @@ import pytest
 
 from main import build_excel_output, process_pdf_folder
 from attendance_ocr_app.models.attendance import AttendanceBatch, AttendanceRecord, DailyAttendance
-from attendance_ocr_app.io.output import paths as output_paths
+from attendance_ocr_app.input_output.output import paths as output_paths
 
 
 class FakePipeline:

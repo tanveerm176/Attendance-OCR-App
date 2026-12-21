@@ -15,7 +15,7 @@ physical attendance sheets; the other audit stages remain separate.
 | `src/attendance_ocr_app/core/ocr/` | Text extraction and attendance classification |
 | `src/attendance_ocr_app/core/reconciliation/` | OCR name matching |
 | `src/attendance_ocr_app/models/` | Attendance data models |
-| `src/attendance_ocr_app/io/` | Roster input and Excel output |
+| `src/attendance_ocr_app/input_output/` | Roster input and Excel output |
 | `excel_output/` | Shared destination for generated Excel workbooks |
 | `src/attendance_ocr_app/ui/gui/` | Manual review interface |
 | `tests/unit/` | Focused tests for individual OCR components |

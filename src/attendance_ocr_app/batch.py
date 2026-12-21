@@ -8,9 +8,9 @@ from collections.abc import Sequence
 
 from dotenv import load_dotenv
 
-from attendance_ocr_app.io.output.excel import export_attendance
-from attendance_ocr_app.io.output.paths import build_excel_output
-from attendance_ocr_app.io.input.roster import build_roster
+from attendance_ocr_app.input_output.output.excel import export_attendance
+from attendance_ocr_app.input_output.output.paths import build_excel_output
+from attendance_ocr_app.input_output.input.roster import build_roster
 from attendance_ocr_app.core.config import PipelineConfig
 
 load_dotenv()

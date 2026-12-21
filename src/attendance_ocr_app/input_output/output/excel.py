@@ -4,7 +4,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 from openpyxl.worksheet.worksheet import Worksheet
 from urllib.parse import quote
 
-from attendance_ocr_app.io.output.excel_formatting import format_attendance_worksheet
+from attendance_ocr_app.input_output.output.excel_formatting import format_attendance_worksheet
 from openpyxl.styles import Alignment
 from attendance_ocr_app.models.attendance import AttendanceBatch
 
