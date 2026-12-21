@@ -10,6 +10,7 @@ An explicit text-file path is also supported for legacy workflows and
 one-off roster overrides.
 """
 
+import os
 import re
 from pathlib import Path
 
@@ -31,9 +32,27 @@ ROSTER_DB_PATH = _package_root / "data" / "student_roster.sqlite"
 
 "SECTION FOR USING SYNTHETIC ROSTER TXT FILE"
 # Optional text-file override for synthetic/local testing. Uncomment the second
-# line to pull from data/Synthetic_Roster.txt instead of the database.
+# line to pull from Synthetic_Roster.txt instead of the database.
 SYNTHETIC_ROSTER_PATH: Path | None = None
-SYNTHETIC_ROSTER_PATH = _package_root / "data" / "attendance_scans_synthetic" / "SONYC1" / "Synthetic_Roster.txt"
+# SYNTHETIC_ROSTER_PATH = _package_root / "data" / "attendance_scans_synthetic" / "SONYC1" / "Synthetic_Roster.txt"
+
+
+def _resolve_roster_db_path() -> Path:
+    """Return the SQLite roster database path, honoring ``ROSTER_DB_PATH`` if set.
+
+    When the ``ROSTER_DB_PATH`` environment variable (or ``.env`` entry) is
+    non-empty, relative paths are resolved against the repository root so
+    settings like ``ROSTER_DB_PATH=data/synthetic_student_roster.sqlite`` work
+    from any working directory. Otherwise, the module-level ``ROSTER_DB_PATH``
+    default is returned.
+    """
+    env_db_path = os.environ.get("ROSTER_DB_PATH", "").strip()
+    if env_db_path:
+        configured = Path(env_db_path)
+        if not configured.is_absolute():
+            return _package_root / configured
+        return configured
+    return ROSTER_DB_PATH
 
 
 def build_roster(
@@ -138,16 +157,18 @@ def _build_database_roster(group_name: str) -> list[str]:
         ValueError: If the group is unknown or has no student rows.
         Database driver errors: If the configured database cannot be queried.
     """
+    db_path = _resolve_roster_db_path()
+
     # Avoid sqlite3.connect creating an empty database when setup/import has
     # not been run; give the operator the required setup commands instead.
-    if not is_postgresql_configured() and not ROSTER_DB_PATH.is_file():
+    if not is_postgresql_configured() and not db_path.is_file():
         raise FileNotFoundError(
             "Student roster database not found. Run "
             "scripts/init_student_db.py and scripts/import_student_crosswalk.py "
-            f"before processing attendance sheets: {ROSTER_DB_PATH}"
+            f"before processing attendance sheets: {db_path}"
         )
 
-    with database_connection(sqlite_path=ROSTER_DB_PATH) as connection:
+    with database_connection(sqlite_path=db_path) as connection:
         placeholder = sql_placeholder(connection)
         # Bind the folder-derived group label as a query parameter rather than
         # interpolating it into SQL.

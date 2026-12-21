@@ -83,6 +83,21 @@ def test_build_roster_returns_only_names_for_requested_group(tmp_path, monkeypat
     assert names == ["Casey B", "Jordan A"]
 
 
+def test_build_roster_uses_roster_db_path_env_override(tmp_path, monkeypatch):
+    """Verify ROSTER_DB_PATH env var overrides the default SQLite path."""
+    default_db = tmp_path / "default.sqlite"
+    override_db = tmp_path / "synthetic_student_roster.sqlite"
+    create_database(override_db)
+
+    monkeypatch.setattr(roster, "ROSTER_DB_PATH", default_db)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("ROSTER_DB_PATH", str(override_db))
+
+    names = roster.build_roster(group_name="SONYC1")
+
+    assert names == ["Casey B", "Jordan A"]
+
+
 def test_build_roster_rejects_unknown_database_group(tmp_path, monkeypatch):
     database_path = tmp_path / "students.sqlite"
     create_database(database_path)
