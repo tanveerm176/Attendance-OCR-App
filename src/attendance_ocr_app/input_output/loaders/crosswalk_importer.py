@@ -23,8 +23,29 @@ from attendance_ocr_app.database import (
 from attendance_ocr_app.input_output.loaders.roster_loader import resolve_roster_db_path
 
 DEFAULT_SHEET_NAME = "Student DB"
-REQUIRED_COLUMNS = ("DYCD ID", "DYCD Name", "Internal Roster Name", "Group")
+REQUIRED_COLUMNS = (
+    "DYCD ID",
+    "DYCD Name",
+    "Internal Roster Name",
+    "Group",
+    "Enrollment Status",
+)
 DEFAULT_GROUPS = ("SONYC1", "SONYC2")
+ACTIVE_ENROLLMENT_STATUS = "enrolled"
+
+
+def _parse_enrollment_status(status: str) -> int:
+    """Convert an Excel ``Enrollment Status`` cell into a SQLite ``is_active`` flag.
+
+    Args:
+        status: Non-empty enrollment status string from the crosswalk workbook.
+
+    Returns:
+        ``1`` when the status is ``"Enrolled"`` (case-insensitive, ignoring
+        surrounding whitespace), or ``0`` for any other status such as
+        ``"Withdrawn"`` or ``"Inactive"``.
+    """
+    return 1 if status.strip().casefold() == ACTIVE_ENROLLMENT_STATUS else 0
 
 
 def _initialize_connection(connection: DatabaseConnection) -> list[tuple[str, ...]]:
@@ -169,7 +190,7 @@ def import_crosswalk_file(
         if missing:
             raise ValueError("Missing required column headers: " + ", ".join(missing))
 
-        records: list[tuple[int, str, str, str, str]] = []
+        records: list[tuple[int, str, str, str, str, str]] = []
         seen_keys: set[tuple[str, str]] = set()
         for row_num, row in enumerate(sheet.iter_rows(min_row=2, values_only=True), start=2):
             values = {
@@ -201,7 +222,7 @@ def import_crosswalk_file(
             connection.execute("SELECT roster_name, roster_id FROM rosters").fetchall()
         )
         # Seed any valid group present in the crosswalk if not already in rosters.
-        for _, _, _, _, group_name in records:
+        for _, _, _, _, group_name, _ in records:
             if group_name not in roster_ids:
                 connection.execute(
                     "INSERT INTO rosters (roster_name) VALUES (?) ON CONFLICT (roster_name) DO NOTHING",
@@ -216,21 +237,37 @@ def import_crosswalk_file(
             INSERT INTO students (
                 student_uuid, dycd_id, dycd_name, internal_roster_name, roster_id, is_active
             )
-            VALUES (?, ?, ?, ?, ?, 1)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT (roster_id, internal_roster_name) DO UPDATE SET
                 dycd_id = excluded.dycd_id,
                 dycd_name = excluded.dycd_name,
-                is_active = 1
+                is_active = excluded.is_active
             """,
             [
-                (str(uuid.uuid4()), dycd_id, dycd_name, internal_name, roster_ids[group_name])
-                for _, dycd_id, dycd_name, internal_name, group_name in records
+                (
+                    str(uuid.uuid4()),
+                    dycd_id,
+                    dycd_name,
+                    internal_name,
+                    roster_ids[group_name],
+                    _parse_enrollment_status(enrollment_status),
+                )
+                for (
+                    _,
+                    dycd_id,
+                    dycd_name,
+                    internal_name,
+                    group_name,
+                    enrollment_status,
+                ) in records
             ],
         )
 
-        active_keys = {
+        # Mark students no longer present in the crosswalk workbook as inactive
+        # instead of deleting them, preserving their canonical UUIDs.
+        present_keys = {
             (roster_ids[group_name], internal_name)
-            for _, _, _, internal_name, group_name in records
+            for _, _, _, internal_name, group_name, _ in records
         }
         existing_active = connection.execute(
             "SELECT student_uuid, roster_id, internal_roster_name FROM students WHERE is_active = 1"
@@ -238,7 +275,7 @@ def import_crosswalk_file(
         inactive_uuids = [
             (student_uuid,)
             for student_uuid, r_id, name in existing_active
-            if (r_id, name) not in active_keys
+            if (r_id, name) not in present_keys
         ]
         if inactive_uuids:
             connection.cursor().executemany(
@@ -256,4 +293,90 @@ def import_crosswalk_file(
             (digest,),
         )
 
+    if is_postgresql_configured():
+        _sync_sqlite_to_postgresql(target_db)
+
     return len(records)
+
+
+def _sync_sqlite_to_postgresql(db_path: Path) -> int:
+    """Upsert all SQLite students (including ``is_active``) into PostgreSQL.
+
+    SQLite remains the UUID authority; this mirrors every committed student
+    record and its canonical UUID and enrollment status into PostgreSQL.
+    """
+    with database_connection(backend="sqlite", sqlite_path=db_path) as connection:
+        students = connection.execute(
+            """
+            SELECT
+                students.student_uuid,
+                students.dycd_id,
+                students.dycd_name,
+                students.internal_roster_name,
+                rosters.roster_name,
+                students.is_active
+            FROM students
+            JOIN rosters USING (roster_id)
+            """
+        ).fetchall()
+
+    if not students:
+        return 0
+
+    with database_connection(backend="postgresql") as connection:
+        placeholder = sql_placeholder(connection)
+        roster_ids = dict(
+            connection.execute("SELECT roster_name, roster_id FROM rosters").fetchall()
+        )
+        # Ensure any custom group present in SQLite also exists in PostgreSQL.
+        missing_groups = sorted({student[4] for student in students} - roster_ids.keys())
+        if missing_groups:
+            connection.cursor().executemany(
+                f"""
+                INSERT INTO rosters (roster_name) VALUES ({placeholder})
+                ON CONFLICT (roster_name) DO NOTHING
+                """,
+                [(group,) for group in missing_groups],
+            )
+            roster_ids = dict(
+                connection.execute("SELECT roster_name, roster_id FROM rosters").fetchall()
+            )
+
+        connection.cursor().executemany(
+            f"""
+            INSERT INTO students (
+                student_uuid,
+                dycd_id,
+                dycd_name,
+                internal_roster_name,
+                roster_id,
+                is_active
+            )
+            VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder})
+            ON CONFLICT (roster_id, internal_roster_name) DO UPDATE SET
+                student_uuid = excluded.student_uuid,
+                dycd_id = excluded.dycd_id,
+                dycd_name = excluded.dycd_name,
+                is_active = excluded.is_active
+            """,
+            [
+                (
+                    uuid.UUID(student_uuid),
+                    dycd_id,
+                    dycd_name,
+                    internal_name,
+                    roster_ids[group_name],
+                    bool(is_active),
+                )
+                for (
+                    student_uuid,
+                    dycd_id,
+                    dycd_name,
+                    internal_name,
+                    group_name,
+                    is_active,
+                ) in students
+            ],
+        )
+
+    return len(students)

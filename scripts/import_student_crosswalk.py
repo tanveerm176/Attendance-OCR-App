@@ -2,12 +2,13 @@
 
 The workbook is expected at ``data/DYCD_OCR_Crosswalk.xlsx`` with a worksheet
 named ``Student DB``. Each populated row must provide a DYCD ID, DYCD name,
-internal roster name, and group.
+internal roster name, group, and enrollment status.
 
 The group and internal roster name together identify a student for repeat
 imports. Existing records are updated in place so their generated UUIDs remain
-stable if a DYCD ID or DYCD name changes. Student details are never printed;
-validation errors identify only the worksheet row and field that need attention.
+stable if a DYCD ID, DYCD name, or enrollment status changes. Student details
+are never printed; validation errors identify only the worksheet row and field
+that need attention.
 """
 
 import hashlib
@@ -27,12 +28,34 @@ from attendance_ocr_app.database import (
 # current directory, as long as it is run from the project environment.
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 # DB_PATH = PROJECT_ROOT / "data" / "student_roster.sqlite"
-DB_PATH = PROJECT_ROOT / "data" / "synthetic_student_roster.sqlite"
-WORKBOOK_PATH = PROJECT_ROOT / "data" / "DYCD_OCR_Crosswalk.xlsx"
+DB_PATH = PROJECT_ROOT / "data" / "synthetic_roster.sqlite"
+WORKBOOK_PATH = PROJECT_ROOT / "data" /"attendance_scans_synthetic"/"Crosswalk_Files"/"DYCD_SignIn_Crosswalk.xlsx"
 SHEET_NAME = "Student DB"
 # Keep the expected workbook fields centralized for both header checks and row
 # extraction. Additional workbook columns are allowed and ignored.
-COLUMNS = ("DYCD ID", "DYCD Name", "Internal Roster Name", "Group")
+COLUMNS = (
+    "DYCD ID",
+    "DYCD Name",
+    "Internal Roster Name",
+    "Group",
+    "Enrollment Status",
+)
+
+ACTIVE_ENROLLMENT_STATUS = "enrolled"
+
+
+def parse_enrollment_status(status: str) -> int:
+    """Convert an Excel ``Enrollment Status`` cell into a SQLite ``is_active`` flag.
+
+    Args:
+        status: Non-empty enrollment status string from the crosswalk workbook.
+
+    Returns:
+        ``1`` when the status is ``"Enrolled"`` (case-insensitive, ignoring
+        surrounding whitespace), or ``0`` for any other status such as
+        ``"Withdrawn"`` or ``"Inactive"``.
+    """
+    return 1 if status.strip().casefold() == ACTIVE_ENROLLMENT_STATUS else 0
 
 
 def required_text(value: object, row_number: int, column: str) -> str:
@@ -68,7 +91,7 @@ def required_text(value: object, row_number: int, column: str) -> str:
 
 
 def _import_records_to_sqlite(
-    records: list[tuple[int, str, str, str, str]],
+    records: list[tuple[int, str, str, str, str, str]],
 ) -> None:
     """Apply validated workbook rows to SQLite without changing existing UUIDs."""
     with database_connection(backend="sqlite", sqlite_path=DB_PATH) as connection:
@@ -80,7 +103,7 @@ def _import_records_to_sqlite(
         if not roster_ids:
             raise RuntimeError("No rosters found; initialize the database first.")
 
-        for row_number, _, _, _, group_name in records:
+        for row_number, _, _, _, group_name, _ in records:
             if group_name not in roster_ids:
                 raise ValueError(f"Unknown Group at worksheet row {row_number}.")
 
@@ -94,11 +117,11 @@ def _import_records_to_sqlite(
                 roster_id,
                 is_active
             )
-            VALUES (?, ?, ?, ?, ?, 1)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT (roster_id, internal_roster_name) DO UPDATE SET
                 dycd_id = excluded.dycd_id,
                 dycd_name = excluded.dycd_name,
-                is_active = 1
+                is_active = excluded.is_active
             """,
             [
                 (
@@ -107,16 +130,24 @@ def _import_records_to_sqlite(
                     dycd_name,
                     internal_name,
                     roster_ids[group_name],
+                    parse_enrollment_status(enrollment_status),
                 )
-                for _, dycd_id, dycd_name, internal_name, group_name in records
+                for (
+                    _,
+                    dycd_id,
+                    dycd_name,
+                    internal_name,
+                    group_name,
+                    enrollment_status,
+                ) in records
             ],
         )
 
         # Mark students who are no longer present in the crosswalk workbook as
         # inactive instead of deleting them, preserving their canonical UUIDs.
-        active_keys = {
+        present_keys = {
             (roster_ids[group_name], internal_name)
-            for _, _, _, internal_name, group_name in records
+            for _, _, _, internal_name, group_name, _ in records
         }
         existing_active = connection.execute(
             "SELECT student_uuid, roster_id, internal_roster_name FROM students WHERE is_active = 1"
@@ -124,7 +155,7 @@ def _import_records_to_sqlite(
         inactive_uuids = [
             (student_uuid,)
             for student_uuid, roster_id, internal_name in existing_active
-            if (roster_id, internal_name) not in active_keys
+            if (roster_id, internal_name) not in present_keys
         ]
         if inactive_uuids:
             connection.cursor().executemany(

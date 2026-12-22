@@ -248,8 +248,8 @@ def test_ensure_roster_database_ready_initializes_and_imports_crosswalk(tmp_path
     wb = Workbook()
     ws = wb.active
     ws.title = "Sheet1"
-    ws.append(["DYCD ID", "DYCD Name", "Internal Roster Name", "Group"])
-    ws.append(["REG-001", "Official One", "Jordan A", "SONYC1"])
+    ws.append(["DYCD ID", "DYCD Name", "Internal Roster Name", "Group", "Enrollment Status"])
+    ws.append(["REG-001", "Official One", "Jordan A", "SONYC1", "Enrolled"])
     wb.save(xlsx_path)
 
     monkeypatch.delenv("DATABASE_URL", raising=False)

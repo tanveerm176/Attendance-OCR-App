@@ -2,9 +2,11 @@ from contextlib import contextmanager
 import sqlite3
 import uuid
 
+import pytest
 from openpyxl import Workbook
 
 from attendance_ocr_app import database
+from attendance_ocr_app.input_output.loaders import crosswalk_importer
 from scripts import import_student_crosswalk, init_student_db
 
 
@@ -45,13 +47,13 @@ class FakePostgresConnection:
                 self.student_rows[(row[4], row[3])] = row
 
 
-def write_crosswalk(path, dycd_name):
+def write_crosswalk(path, dycd_name, enrollment_status="Enrolled"):
     workbook = Workbook()
     worksheet = workbook.active
     worksheet.title = import_student_crosswalk.SHEET_NAME
     worksheet.append(import_student_crosswalk.COLUMNS)
     worksheet.append(
-        ("REG-0000000001", dycd_name, "Jordan A", "SONYC1")
+        ("REG-0000000001", dycd_name, "Jordan A", "SONYC1", enrollment_status)
     )
     workbook.save(path)
 
@@ -249,8 +251,8 @@ def test_import_marks_removed_students_inactive_and_reactivates(tmp_path, monkey
     ws = wb.active
     ws.title = import_student_crosswalk.SHEET_NAME
     ws.append(import_student_crosswalk.COLUMNS)
-    ws.append(("REG-0000000001", "Official One", "Jordan A", "SONYC1"))
-    ws.append(("REG-0000000002", "Official Two", "Casey B", "SONYC1"))
+    ws.append(("REG-0000000001", "Official One", "Jordan A", "SONYC1", "Enrolled"))
+    ws.append(("REG-0000000002", "Official Two", "Casey B", "SONYC1", "Enrolled"))
     wb.save(workbook_path)
     import_student_crosswalk.import_crosswalk()
 
@@ -302,3 +304,147 @@ def test_sync_crosswalk_if_changed_skips_unchanged_workbook(tmp_path, monkeypatc
     assert import_student_crosswalk.sync_crosswalk_if_changed(
         workbook_path, db_path=database_path
     ) is True
+
+
+def test_import_uses_enrollment_status_for_sqlite_and_postgresql(
+    tmp_path,
+    monkeypatch,
+):
+    """Verify Enrollment Status sets is_active in SQLite and PostgreSQL and preserves UUIDs."""
+    database_path = tmp_path / "students.sqlite"
+    workbook_path = tmp_path / "crosswalk.xlsx"
+    postgres_connection = FakePostgresConnection()
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr(init_student_db, "DB_PATH", database_path)
+    monkeypatch.setattr(import_student_crosswalk, "DB_PATH", database_path)
+    monkeypatch.setattr(import_student_crosswalk, "WORKBOOK_PATH", workbook_path)
+    monkeypatch.setattr(import_student_crosswalk, "is_postgresql_configured", lambda: True)
+    monkeypatch.setattr(
+        import_student_crosswalk,
+        "database_connection",
+        route_connections(postgres_connection),
+    )
+
+    init_student_db.initialize_database()
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = import_student_crosswalk.SHEET_NAME
+    ws.append(import_student_crosswalk.COLUMNS)
+    ws.append(("REG-0000000001", "Official One", "Jordan A", "SONYC1", " enrolled "))
+    ws.append(("REG-0000000002", "Official Two", "Casey B", "SONYC1", "Withdrawn"))
+    wb.save(workbook_path)
+
+    import_student_crosswalk.import_crosswalk()
+
+    with sqlite3.connect(database_path) as conn:
+        sqlite_rows = dict(
+            conn.execute(
+                "SELECT internal_roster_name, is_active FROM students"
+            ).fetchall()
+        )
+        casey_uuid = conn.execute(
+            "SELECT student_uuid FROM students WHERE internal_roster_name = ?",
+            ("Casey B",),
+        ).fetchone()[0]
+
+    assert sqlite_rows == {"Jordan A": 1, "Casey B": 0}
+    assert postgres_connection.student_rows[(1, "Jordan A")][5] is True
+    assert postgres_connection.student_rows[(1, "Casey B")][5] is False
+
+    # Re-enroll Casey B and verify the existing UUID is preserved in both DBs.
+    wb = Workbook()
+    ws = wb.active
+    ws.title = import_student_crosswalk.SHEET_NAME
+    ws.append(import_student_crosswalk.COLUMNS)
+    ws.append(("REG-0000000001", "Official One", "Jordan A", "SONYC1", "Withdrawn"))
+    ws.append(("REG-0000000002", "Official Two", "Casey B", "SONYC1", "Enrolled"))
+    wb.save(workbook_path)
+
+    import_student_crosswalk.import_crosswalk()
+
+    with sqlite3.connect(database_path) as conn:
+        sqlite_rows = dict(
+            conn.execute(
+                "SELECT internal_roster_name, is_active FROM students"
+            ).fetchall()
+        )
+        preserved_casey_uuid = conn.execute(
+            "SELECT student_uuid FROM students WHERE internal_roster_name = ?",
+            ("Casey B",),
+        ).fetchone()[0]
+
+    assert sqlite_rows == {"Jordan A": 0, "Casey B": 1}
+    assert preserved_casey_uuid == casey_uuid
+    assert postgres_connection.student_rows[(1, "Jordan A")][5] is False
+    assert postgres_connection.student_rows[(1, "Casey B")][5] is True
+    assert postgres_connection.student_rows[(1, "Casey B")][0] == uuid.UUID(casey_uuid)
+
+
+def test_import_rejects_missing_enrollment_status_column(tmp_path, monkeypatch):
+    """Verify both importers reject workbooks missing the Enrollment Status header."""
+    database_path = tmp_path / "students.sqlite"
+    workbook_path = tmp_path / "crosswalk.xlsx"
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr(init_student_db, "DB_PATH", database_path)
+    monkeypatch.setattr(import_student_crosswalk, "DB_PATH", database_path)
+    monkeypatch.setattr(import_student_crosswalk, "WORKBOOK_PATH", workbook_path)
+
+    init_student_db.initialize_database()
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = import_student_crosswalk.SHEET_NAME
+    ws.append(["DYCD ID", "DYCD Name", "Internal Roster Name", "Group"])
+    ws.append(["REG-0000000001", "Official One", "Jordan A", "SONYC1"])
+    wb.save(workbook_path)
+
+    with pytest.raises(ValueError, match="Enrollment Status"):
+        import_student_crosswalk.import_crosswalk()
+
+    with pytest.raises(ValueError, match="Enrollment Status"):
+        crosswalk_importer.import_crosswalk_file(workbook_path, db_path=database_path)
+
+
+def test_crosswalk_importer_respects_enrollment_status_and_syncs_postgres(
+    tmp_path,
+    monkeypatch,
+):
+    """Verify bundled crosswalk_importer updates is_active in SQLite and PostgreSQL."""
+    database_path = tmp_path / "students.sqlite"
+    workbook_path = tmp_path / "crosswalk.xlsx"
+    postgres_connection = FakePostgresConnection()
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    crosswalk_importer.initialize_roster_database(db_path=database_path)
+    monkeypatch.setattr(crosswalk_importer, "is_postgresql_configured", lambda: True)
+    monkeypatch.setattr(
+        crosswalk_importer,
+        "database_connection",
+        route_connections(postgres_connection),
+    )
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Student DB"
+    ws.append(crosswalk_importer.REQUIRED_COLUMNS)
+    ws.append(("REG-0000000001", "Official One", "Jordan A", "SONYC1", "Enrolled"))
+    ws.append(("REG-0000000002", "Official Two", "Casey B", "SONYC1", "Dropped"))
+    wb.save(workbook_path)
+
+    imported_count = crosswalk_importer.import_crosswalk_file(
+        workbook_path, db_path=database_path
+    )
+    assert imported_count == 2
+
+    with sqlite3.connect(database_path) as conn:
+        sqlite_rows = dict(
+            conn.execute(
+                "SELECT internal_roster_name, is_active FROM students"
+            ).fetchall()
+        )
+
+    assert sqlite_rows == {"Jordan A": 1, "Casey B": 0}
+    assert postgres_connection.student_rows[(1, "Jordan A")][5] is True
+    assert postgres_connection.student_rows[(1, "Casey B")][5] is False
+

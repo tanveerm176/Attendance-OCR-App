@@ -11,7 +11,7 @@ from attendance_ocr_app.database import (
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DB_PATH = PROJECT_ROOT / "data" / "student_roster.sqlite"
+DB_PATH = PROJECT_ROOT / "data" / "synthetic_roster.sqlite"
 
 
 def _initialize_connection(
