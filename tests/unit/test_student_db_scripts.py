@@ -17,6 +17,9 @@ class FakeResult:
     def fetchall(self):
         return self.rows
 
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
 
 class FakePostgresConnection:
     def __init__(self):
@@ -24,6 +27,7 @@ class FakePostgresConnection:
         self.executemany_calls = []
         self.student_rows = {}
         self.fail_next_student_sync = False
+        self.metadata = {}
 
     def execute(self, query, parameters=()):
         self.statements.append((query, parameters))
@@ -31,6 +35,11 @@ class FakePostgresConnection:
             return FakeResult([("SONYC1",), ("SONYC2",)])
         if "SELECT roster_name, roster_id FROM rosters" in query:
             return FakeResult([("SONYC1", 1), ("SONYC2", 2)])
+        if "SELECT value FROM sync_metadata" in query:
+            value = self.metadata.get(parameters[0])
+            return FakeResult([(value,)] if value is not None else [])
+        if "INSERT INTO sync_metadata" in query:
+            self.metadata[parameters[0]] = parameters[1]
         return FakeResult()
 
     def cursor(self):
@@ -304,6 +313,69 @@ def test_sync_crosswalk_if_changed_skips_unchanged_workbook(tmp_path, monkeypatc
     assert import_student_crosswalk.sync_crosswalk_if_changed(
         workbook_path, db_path=database_path
     ) is True
+
+
+def test_bundled_sync_updates_changed_roster_and_skips_unchanged(tmp_path, monkeypatch):
+    """A changed workbook is applied before the next database roster read."""
+    database_path = tmp_path / "students.sqlite"
+    workbook_path = tmp_path / "crosswalk.xlsx"
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    crosswalk_importer.initialize_roster_database(db_path=database_path)
+    write_crosswalk(workbook_path, "Official One")
+
+    assert crosswalk_importer.sync_crosswalk_if_changed(workbook_path, db_path=database_path)
+    assert not crosswalk_importer.sync_crosswalk_if_changed(workbook_path, db_path=database_path)
+    write_crosswalk(workbook_path, "Official One", "Withdrawn")
+    assert crosswalk_importer.sync_crosswalk_if_changed(workbook_path, db_path=database_path)
+
+    with sqlite3.connect(database_path) as connection:
+        assert connection.execute("SELECT is_active FROM students").fetchone() == (0,)
+
+
+def test_bundled_sync_retries_failed_postgres_and_tracks_its_hash(tmp_path, monkeypatch):
+    """A failed or newly configured PostgreSQL sync must not be skipped."""
+    database_path = tmp_path / "students.sqlite"
+    workbook_path = tmp_path / "crosswalk.xlsx"
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    crosswalk_importer.initialize_roster_database(db_path=database_path)
+    write_crosswalk(workbook_path, "Official One")
+    assert crosswalk_importer.sync_crosswalk_if_changed(workbook_path, db_path=database_path)
+
+    postgres = FakePostgresConnection()
+    postgres.fail_next_student_sync = True
+    monkeypatch.setattr(crosswalk_importer, "is_postgresql_configured", lambda: True)
+    monkeypatch.setattr(crosswalk_importer, "database_connection", route_connections(postgres))
+
+    with pytest.raises(RuntimeError, match="PostgreSQL sync failure"):
+        crosswalk_importer.sync_crosswalk_if_changed(workbook_path, db_path=database_path)
+    assert not postgres.metadata
+    assert crosswalk_importer.sync_crosswalk_if_changed(workbook_path, db_path=database_path)
+    assert not crosswalk_importer.sync_crosswalk_if_changed(workbook_path, db_path=database_path)
+    assert postgres.student_rows[(1, "Jordan A")][5] is True
+
+
+def test_bundled_sync_does_not_record_changed_hash_when_postgres_fails(tmp_path, monkeypatch):
+    """Keep the last successful hash so a failed update is retried."""
+    database_path = tmp_path / "students.sqlite"
+    workbook_path = tmp_path / "crosswalk.xlsx"
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    crosswalk_importer.initialize_roster_database(db_path=database_path)
+    postgres = FakePostgresConnection()
+    monkeypatch.setattr(crosswalk_importer, "is_postgresql_configured", lambda: True)
+    monkeypatch.setattr(crosswalk_importer, "database_connection", route_connections(postgres))
+    write_crosswalk(workbook_path, "Official One")
+    assert crosswalk_importer.sync_crosswalk_if_changed(workbook_path, db_path=database_path)
+    old_hash = postgres.metadata["crosswalk_sha256"]
+
+    write_crosswalk(workbook_path, "Official One", "Withdrawn")
+    postgres.fail_next_student_sync = True
+    with pytest.raises(RuntimeError, match="PostgreSQL sync failure"):
+        crosswalk_importer.sync_crosswalk_if_changed(workbook_path, db_path=database_path)
+    with sqlite3.connect(database_path) as connection:
+        assert connection.execute("SELECT value FROM sync_metadata").fetchone() == (old_hash,)
+    assert postgres.metadata["crosswalk_sha256"] == old_hash
+    assert crosswalk_importer.sync_crosswalk_if_changed(workbook_path, db_path=database_path)
+    assert postgres.student_rows[(1, "Jordan A")][5] is False
 
 
 def test_import_uses_enrollment_status_for_sqlite_and_postgresql(

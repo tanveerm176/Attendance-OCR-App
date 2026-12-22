@@ -19,6 +19,11 @@ from attendance_ocr_app.input_output.exporters.output_paths import (
     build_audit_excel_output,
     build_excel_output,
 )
+from attendance_ocr_app.input_output.loaders import roster_loader
+from attendance_ocr_app.input_output.loaders.crosswalk_importer import (
+    resolve_crosswalk_path,
+    sync_crosswalk_if_changed,
+)
 from attendance_ocr_app.input_output.loaders.roster_loader import build_roster
 from attendance_ocr_app.ocr_core.config import PipelineConfig
 from attendance_ocr_app.utilities.app_paths import get_app_root
@@ -197,6 +202,8 @@ def run_batch(
     if roster_path is not None:
         roster = build_roster(roster_path=roster_path)
     else:
+        if roster_loader.SYNTHETIC_ROSTER_PATH is None:
+            sync_crosswalk_if_changed(resolve_crosswalk_path())
         roster = build_roster(group_name=input_dir.name)
 
     workers = max(1, ocr_workers if ocr_workers is not None else min(4, os.cpu_count() or 1))

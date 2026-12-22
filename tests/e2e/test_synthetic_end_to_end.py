@@ -61,6 +61,7 @@ def test_end_to_end_synthetic_batch_creates_dual_excel_outputs(tmp_path, monkeyp
 
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setenv("ROSTER_DB_PATH", str(db_path))
+    monkeypatch.setenv("CROSSWALK_PATH", str(SYNTHETIC_CROSSWALK))
 
     monkeypatch.setattr(output_paths, "OUTPUT_DIR", tmp_path / "excel_output")
     monkeypatch.setattr(output_paths, "DATA_ENTRY_OUTPUT_DIR", data_entry_dir)

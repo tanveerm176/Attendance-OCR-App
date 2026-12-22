@@ -2,6 +2,7 @@ from pathlib import Path
 import sys
 
 from openpyxl import Workbook
+import pytest
 
 from attendance_ocr_app import desktop
 from attendance_ocr_app.utilities import app_paths
@@ -27,6 +28,35 @@ def test_desktop_main_invokes_wizard_with_no_export_flag(monkeypatch):
     desktop.main(["--no-export", "--workers", "1"])
 
     assert calls == [(False, None), (True, 1)]
+
+
+def test_desktop_syncs_before_opening_wizard_and_stops_on_failure(monkeypatch):
+    """Startup checks the crosswalk once and does not open the wizard on failure."""
+    events = []
+    monkeypatch.setattr(desktop.roster_loader, "SYNTHETIC_ROSTER_PATH", None)
+    monkeypatch.setattr(desktop, "ensure_roster_database_ready", lambda: True)
+    monkeypatch.setattr(desktop, "resolve_crosswalk_path", lambda: Path("crosswalk.xlsx"))
+    monkeypatch.setattr(desktop, "sync_crosswalk_if_changed", lambda path: events.append(("sync", path)))
+
+    class FakeWizard:
+        def __init__(self, **kwargs):
+            events.append(("wizard", kwargs["roster_initializer"]))
+
+        def run(self):
+            return None
+
+    monkeypatch.setattr(desktop, "ProgressWindow", FakeWizard)
+    desktop.run_desktop_wizard()
+    assert events == [("sync", Path("crosswalk.xlsx")), ("wizard", None)]
+
+    def fail_sync(_path):
+        raise ValueError("Invalid crosswalk")
+
+    monkeypatch.setattr(desktop, "sync_crosswalk_if_changed", fail_sync)
+    events.clear()
+    with pytest.raises(ValueError, match="Invalid crosswalk"):
+        desktop.run_desktop_wizard()
+    assert events == []
 
 
 def test_prompt_for_pdf_folder_opens_in_repo_data_dir(tmp_path, monkeypatch):
@@ -255,6 +285,7 @@ def test_ensure_roster_database_ready_initializes_and_imports_crosswalk(tmp_path
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setattr(desktop.roster_loader, "SYNTHETIC_ROSTER_PATH", None)
     monkeypatch.setattr(desktop, "resolve_roster_db_path", lambda: db_path)
+    monkeypatch.setenv("CROSSWALK_PATH", str(xlsx_path))
     monkeypatch.setattr(desktop.messagebox, "askyesno", lambda **_kwargs: True)
     monkeypatch.setattr(desktop.filedialog, "askopenfilename", lambda **_kwargs: str(xlsx_path))
     info_calls = []
@@ -278,4 +309,21 @@ def test_ensure_roster_database_ready_returns_false_when_declined(tmp_path, monk
     monkeypatch.setattr(desktop.messagebox, "askyesno", lambda **_kwargs: False)
 
     assert desktop.ensure_roster_database_ready() is False
+    assert not db_path.exists()
+
+
+def test_first_run_rejects_crosswalk_other_than_configured_path(tmp_path, monkeypatch):
+    """Do not initialize a database with a workbook that startup would replace."""
+    db_path = tmp_path / "students.sqlite"
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("CROSSWALK_PATH", str(tmp_path / "configured.xlsx"))
+    monkeypatch.setattr(desktop.roster_loader, "SYNTHETIC_ROSTER_PATH", None)
+    monkeypatch.setattr(desktop, "resolve_roster_db_path", lambda: db_path)
+    monkeypatch.setattr(desktop.messagebox, "askyesno", lambda **_kwargs: True)
+    monkeypatch.setattr(
+        desktop.filedialog, "askopenfilename", lambda **_kwargs: str(tmp_path / "other.xlsx")
+    )
+
+    with pytest.raises(ValueError, match="CROSSWALK_PATH"):
+        desktop.ensure_roster_database_ready()
     assert not db_path.exists()

@@ -26,6 +26,8 @@ from attendance_ocr_app.input_output.loaders import roster_loader
 from attendance_ocr_app.input_output.loaders.crosswalk_importer import (
     import_crosswalk_file,
     initialize_roster_database,
+    resolve_crosswalk_path,
+    sync_crosswalk_if_changed,
 )
 from attendance_ocr_app.input_output.loaders.roster_loader import (
     build_roster,
@@ -93,6 +95,9 @@ def ensure_roster_database_ready(parent: tk.Misc | None = None) -> bool:
     )
     if not crosswalk_file:
         return False
+
+    if Path(crosswalk_file).resolve() != resolve_crosswalk_path().resolve():
+        raise ValueError("Selected crosswalk must match CROSSWALK_PATH.")
 
     initialize_roster_database(db_path=db_path)
     imported_count = import_crosswalk_file(Path(crosswalk_file), db_path=db_path)
@@ -295,13 +300,17 @@ def run_desktop_wizard(
     no_export: bool = False,
     ocr_workers: int | None = None,
 ) -> AttendanceBatch | None:
-    """Launch the 4-stage interactive desktop progress wizard."""
+    """Synchronize the roster at startup and launch the desktop wizard."""
     workers = max(1, ocr_workers if ocr_workers is not None else min(4, os.cpu_count() or 1))
+    if not ensure_roster_database_ready():
+        return None
+    if roster_loader.SYNTHETIC_ROSTER_PATH is None:
+        sync_crosswalk_if_changed(resolve_crosswalk_path())
     wizard = ProgressWindow(
         no_export=no_export,
         folder_selector=prompt_for_pdf_folder,
         pdf_finder=_find_pdf_paths,
-        roster_initializer=ensure_roster_database_ready,
+        roster_initializer=None,
         roster_loader=build_roster,
         pipeline_factory=lambda roster: OCRPipeline(
             config=PipelineConfig(roster=list(roster), ocr_workers=workers)
@@ -350,7 +359,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     configure_logging(level=logging.DEBUG if args.verbose else logging.INFO)
     check_for_update()
 
-    run_desktop_wizard(no_export=args.no_export, ocr_workers=args.workers)
+    try:
+        run_desktop_wizard(no_export=args.no_export, ocr_workers=args.workers)
+    except Exception as exc:
+        logger.exception("Desktop startup or processing failed: %s", exc)
+        messagebox.showerror("Attendance OCR Error", str(exc))
 
 if __name__ == "__main__":
     main()

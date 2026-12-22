@@ -148,11 +148,15 @@ None of these options require an external or network API call; all OCR processin
 
 ### 1. Enrollment Status (`is_active`) & Hash-Based Crosswalk Sync
 - **Proposed change**: Track active vs. inactive enrollment on `students` (`is_active`) and store a SHA-256 hash of the last imported crosswalk workbook in `sync_metadata` so startup/scheduled syncs only re-import when the Excel file actually changes.
-- **Current limitation**: [`import_student_crosswalk.py`](../scripts/import_student_crosswalk.py) only inserts/updates rows present in Excel—students removed from the crosswalk remain active in [`build_roster`](../src/attendance_ocr_app/input_output/loaders/roster_loader.py) indefinitely, and there is no way to detect whether the crosswalk workbook has changed since the last import.
+- **Current status**: Imports mark removed students inactive, and desktop and database-backed batch startup check the configured crosswalk hash before loading a roster.
 - **Implementation notes & reasoning**:
   - **Preserve historical UUIDs**: Add `is_active` (`INTEGER` in SQLite, `BOOLEAN` in PostgreSQL, defaulting to active) instead of `DELETE`-ing removed students, so historical `student_uuid` references stay intact.
   - **Filter in `build_roster`**: Query only `is_active` students in [`roster_loader.py`](../src/attendance_ocr_app/input_output/loaders/roster_loader.py) so dropped students no longer appear in OCR matching or manual review dropdowns.
   - **Hash-based sync (`sync_metadata`)**: Compute the SHA-256 hash of the crosswalk `.xlsx` and skip importing when it matches `sync_metadata['crosswalk_sha256']`. Best run on startup for single-user SQLite setups, or by an admin/scheduled task/folder watcher for shared multi-user PostgreSQL deployments.
+
+### 2. Check for Crosswalk Changes Before Loading a Roster
+- **Implemented**: Desktop startup and database-backed batch runs check the workbook configured by `CROSSWALK_PATH` once before loading a roster. Changes made after startup are picked up on the next run; direct SQL queries and text rosters do not trigger a check.
+- **Safety**: Missing or invalid workbooks and failed syncs stop the run. The workbook must be a complete roster because absent students are marked inactive. PostgreSQL records its own hash only after its student sync succeeds, allowing failed or newly configured PostgreSQL syncs to be retried.
 
 ---
 

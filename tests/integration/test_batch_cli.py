@@ -162,12 +162,16 @@ def test_run_batch_creates_workbook_with_host_source_paths(tmp_path, monkeypatch
     output_path = tmp_path / "output" / "attendance.xlsx"
     output_path.parent.mkdir()
     roster_calls = []
+    events = []
 
     def fake_build_roster(*, roster_path=None, group_name=None):
+        events.append("roster")
         roster_calls.append((roster_path, group_name))
         return ["Student"]
 
     monkeypatch.setattr(batch_cli, "build_roster", fake_build_roster)
+    monkeypatch.setenv("CROSSWALK_PATH", str(tmp_path / "crosswalk.xlsx"))
+    monkeypatch.setattr(batch_cli, "sync_crosswalk_if_changed", lambda path: events.append("sync"))
     monkeypatch.setattr(batch_cli, "OCRPipeline", lambda config: FakePipeline())
     monkeypatch.setattr(batch_cli, "build_excel_output", lambda folder: output_path)
     audit_dir = tmp_path / "data_auditing"
@@ -181,6 +185,7 @@ def test_run_batch_creates_workbook_with_host_source_paths(tmp_path, monkeypatch
     )
 
     assert result == output_path
+    assert events == ["sync", "roster"]
     assert roster_calls == [(None, "SONYC1")]
     worksheet = load_workbook(output_path)["10-21-2026"]
     assert worksheet["B2"].value == "sheet"
@@ -193,6 +198,20 @@ def test_run_batch_creates_workbook_with_host_source_paths(tmp_path, monkeypatch
     assert audit_sheet["B2"].value == "sheet"
     assert audit_sheet["H2"].value == "sheet.pdf"
     assert audit_sheet["H2"].hyperlink.target == "file:///C:/Attendance/Input/sheet.pdf"
+
+
+def test_batch_stops_before_loading_roster_when_startup_sync_fails(tmp_path, monkeypatch):
+    """A failed startup sync must not allow OCR to use a stale roster."""
+    monkeypatch.setenv("CROSSWALK_PATH", str(tmp_path / "missing.xlsx"))
+    monkeypatch.setattr(
+        batch_cli, "sync_crosswalk_if_changed",
+        lambda path: (_ for _ in ()).throw(FileNotFoundError(str(path))),
+    )
+    monkeypatch.setattr(
+        batch_cli, "build_roster", lambda **kwargs: pytest.fail("Roster loaded after sync failure"),
+    )
+    with pytest.raises(FileNotFoundError, match="missing.xlsx"):
+        batch_cli.run_batch(tmp_path)
 
 
 def test_run_batch_uses_explicit_text_roster_without_folder_group(tmp_path, monkeypatch):
@@ -209,6 +228,10 @@ def test_run_batch_uses_explicit_text_roster_without_folder_group(tmp_path, monk
         return ["Student"]
 
     monkeypatch.setattr(batch_cli, "build_roster", fake_build_roster)
+    monkeypatch.setattr(
+        batch_cli, "sync_crosswalk_if_changed",
+        lambda path: pytest.fail("Text rosters must not sync the crosswalk"),
+    )
     monkeypatch.setattr(batch_cli, "OCRPipeline", lambda config: FakePipeline())
     monkeypatch.setattr(batch_cli, "build_excel_output", lambda folder: output_path)
     monkeypatch.setattr(
@@ -284,6 +307,8 @@ def test_run_batch_skips_export_when_all_pdfs_fail(tmp_path, monkeypatch, capsys
             raise RuntimeError("Corrupt PDF")
 
     monkeypatch.setattr(batch_cli, "build_roster", lambda **kwargs: ["Student"])
+    monkeypatch.setenv("CROSSWALK_PATH", str(tmp_path / "crosswalk.xlsx"))
+    monkeypatch.setattr(batch_cli, "sync_crosswalk_if_changed", lambda path: None)
     monkeypatch.setattr(batch_cli, "OCRPipeline", lambda config: FailingPipeline())
     monkeypatch.setattr(
         batch_cli,
@@ -306,6 +331,8 @@ def test_batch_cli_no_export_skips_excel_export(tmp_path, monkeypatch, capsys):
     (input_dir / "sheet.pdf").touch()
 
     monkeypatch.setattr(batch_cli, "build_roster", lambda **kwargs: ["Student"])
+    monkeypatch.setenv("CROSSWALK_PATH", str(tmp_path / "crosswalk.xlsx"))
+    monkeypatch.setattr(batch_cli, "sync_crosswalk_if_changed", lambda path: None)
     monkeypatch.setattr(batch_cli, "OCRPipeline", lambda config: FakePipeline())
     monkeypatch.setattr(
         batch_cli,

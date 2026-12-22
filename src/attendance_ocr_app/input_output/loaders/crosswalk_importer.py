@@ -8,6 +8,8 @@ roster database and import a crosswalk Excel file without needing ``scripts/``.
 from __future__ import annotations
 
 import hashlib
+import logging
+import os
 from pathlib import Path
 import uuid
 
@@ -21,7 +23,9 @@ from attendance_ocr_app.database import (
     sql_placeholder,
 )
 from attendance_ocr_app.input_output.loaders.roster_loader import resolve_roster_db_path
+from attendance_ocr_app.utilities.app_paths import get_app_root
 
+logger = logging.getLogger(__name__)
 DEFAULT_SHEET_NAME = "Student DB"
 REQUIRED_COLUMNS = (
     "DYCD ID",
@@ -32,6 +36,61 @@ REQUIRED_COLUMNS = (
 )
 DEFAULT_GROUPS = ("SONYC1", "SONYC2")
 ACTIVE_ENROLLMENT_STATUS = "enrolled"
+
+
+def resolve_crosswalk_path() -> Path:
+    """Resolve the explicitly configured, complete crosswalk workbook."""
+    configured = os.environ.get("CROSSWALK_PATH", "").strip()
+    if not configured:
+        raise ValueError("Set CROSSWALK_PATH to the complete crosswalk workbook before loading a database roster.")
+    path = Path(configured)
+    return path if path.is_absolute() else get_app_root() / path
+
+
+def _file_hash(workbook_path: Path) -> str:
+    """Compute a digest of the workbook bytes for change detection."""
+    digest = hashlib.sha256()
+    with workbook_path.open("rb") as workbook:
+        for chunk in iter(lambda: workbook.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def sync_crosswalk_if_changed(workbook_path: Path, *, db_path: Path | None = None) -> bool:
+    """Import a changed workbook before a run and report whether it was imported.
+
+    Both SQLite and the configured PostgreSQL database must record the current
+    hash before a sync can be skipped. This ensures enabling or changing the
+    PostgreSQL database does not silently leave that database out of date.
+    """
+    target_db = db_path or resolve_roster_db_path()
+    if not target_db.is_file():
+        raise FileNotFoundError(f"Roster database not found: {target_db}")
+    if not workbook_path.is_file():
+        raise FileNotFoundError(f"Crosswalk workbook not found: {workbook_path}")
+
+    current_hash = _file_hash(workbook_path)
+    with database_connection(backend="sqlite", sqlite_path=target_db) as connection:
+        row = connection.execute(
+            "SELECT value FROM sync_metadata WHERE key = ?", ("crosswalk_sha256",)
+        ).fetchone()
+    sqlite_current = row is not None and row[0] == current_hash
+
+    postgres_current = True
+    if is_postgresql_configured():
+        with database_connection(backend="postgresql") as connection:
+            row = connection.execute(
+                "SELECT value FROM sync_metadata WHERE key = %s", ("crosswalk_sha256",)
+            ).fetchone()
+        postgres_current = row is not None and row[0] == current_hash
+
+    if sqlite_current and postgres_current:
+        logger.info("Crosswalk is unchanged; roster sync skipped.")
+        return False
+
+    count = import_crosswalk_file(workbook_path, db_path=target_db)
+    logger.info("Crosswalk sync completed for %d student records.", count)
+    return True
 
 
 def _parse_enrollment_status(status: str) -> int:
@@ -172,6 +231,7 @@ def import_crosswalk_file(
     if not workbook_path.is_file():
         raise FileNotFoundError(f"Crosswalk workbook not found: {workbook_path}")
 
+    digest = _file_hash(workbook_path)
     workbook = load_workbook(workbook_path, read_only=True, data_only=True)
     try:
         chosen_sheet = _pick_worksheet_name(workbook.sheetnames, sheet_name)
@@ -216,6 +276,9 @@ def import_crosswalk_file(
 
     if not records:
         raise ValueError("No student rows were found in the worksheet.")
+
+    if _file_hash(workbook_path) != digest:
+        raise RuntimeError("Crosswalk workbook changed during import; save it and retry.")
 
     with database_connection(backend="sqlite", sqlite_path=target_db) as connection:
         roster_ids = dict(
@@ -283,7 +346,10 @@ def import_crosswalk_file(
                 inactive_uuids,
             )
 
-        digest = hashlib.sha256(workbook_path.read_bytes()).hexdigest()
+    if is_postgresql_configured():
+        _sync_sqlite_to_postgresql(target_db, digest)
+
+    with database_connection(backend="sqlite", sqlite_path=target_db) as connection:
         connection.execute(
             """
             INSERT INTO sync_metadata (key, value)
@@ -293,13 +359,10 @@ def import_crosswalk_file(
             (digest,),
         )
 
-    if is_postgresql_configured():
-        _sync_sqlite_to_postgresql(target_db)
-
     return len(records)
 
 
-def _sync_sqlite_to_postgresql(db_path: Path) -> int:
+def _sync_sqlite_to_postgresql(db_path: Path, digest: str) -> int:
     """Upsert all SQLite students (including ``is_active``) into PostgreSQL.
 
     SQLite remains the UUID authority; this mirrors every committed student
@@ -377,6 +440,15 @@ def _sync_sqlite_to_postgresql(db_path: Path) -> int:
                     is_active,
                 ) in students
             ],
+        )
+
+        connection.execute(
+            f"""
+            INSERT INTO sync_metadata (key, value)
+            VALUES ({placeholder}, {placeholder})
+            ON CONFLICT (key) DO UPDATE SET value = excluded.value
+            """,
+            ("crosswalk_sha256", digest),
         )
 
     return len(students)

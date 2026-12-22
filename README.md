@@ -50,6 +50,15 @@ TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
 
 The application loads `.env` at startup. Do not commit machine-specific `.env` settings.
 
+Set `CROSSWALK_PATH` in `.env` to the complete, authoritative crosswalk workbook
+before starting a database-backed desktop or batch run. Relative paths resolve
+from the application root. The app checks the workbook once per run and imports
+it when its hash differs from the SQLite or configured PostgreSQL metadata.
+Students missing from the workbook are marked inactive, so do not point this
+setting at a partial roster. A missing or invalid workbook or a failed sync
+stops the run before the roster is loaded. Changes made after startup are picked
+up on the next run. Explicit text-roster runs bypass this check.
+
 To initialize the local student database, place the authorized crosswalk
 workbook at `data/DYCD_OCR_Crosswalk.xlsx`, then run these commands from the
 repository root:
@@ -186,6 +195,7 @@ Logs and run metrics are written under `logs/`:
 | `TESSERACT_CMD`           | unset                           | Optional full path to the Tesseract executable                 |
 | `DATABASE_URL`            | unset                           | PostgreSQL connection URL (selects PostgreSQL over SQLite)     |
 | `ROSTER_DB_PATH`          | `data/student_roster.sqlite`    | Optional SQLite roster DB path override (`.env` / env var)     |
+| `CROSSWALK_PATH`          | unset                           | Required complete workbook path for database-backed startup sync |
 | `ocr_workers`             | `1` (`min(4, cpu_count)` in CLI/desktop) | Row-OCR `ThreadPoolExecutor` worker count             |
 | `fuzzy_match_threshold`   | `80`                            | Scores below this are marked `Low Match - Needs Review`        |
 | `low_match_floor`         | `30`                            | Scores below this are treated as no match                      |
